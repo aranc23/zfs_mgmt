@@ -10,6 +10,7 @@ gem "json"
 gem "timeout"
 gem "pstore"
 gem "easy_talk"
+gem "json_schemer"
 gem "tomlrb"
 gem "deep_merge"
 
