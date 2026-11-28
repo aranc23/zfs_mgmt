@@ -1,5 +1,6 @@
 # coding: utf-8
 require 'easy_talk'
+require 'json_schemer'
 require 'tomlrb'
 require 'deep_merge/core'
 require 'json'
@@ -33,15 +34,11 @@ module ZfsMgmt
                description: 'Per-dataset ZFS configuration keyed by dataset name'
     end
 
-    validate :validate_excludes
-    validate :validate_overrides
-    validate :validate_ssh_config
-    validate :validate_mbuffer
-    validate :validate_mbuffer_size
-    validate :validate_zfs_entries
+    validate :validate_with_json_schemer
 
     def initialize(attributes = {})
       @raw_zfs = {}
+      @raw_attributes = normalize_raw_attributes(attributes || {})
       raw_attrs = (attributes || {}).each_with_object({}) { |(k, v), h| h[k.to_s] = v }
 
       raw_attrs.each_key do |k|
@@ -337,7 +334,50 @@ module ZfsMgmt
       { path: path, valid: false, error: e.message }
     end
 
+    def self.json_schemer
+      @json_schemer ||= JSONSchemer.schema(config_json_schema, regexp_resolver: 'ecma')
+    end
+
+    def self.validate_schema(data)
+      json_schemer.validate(data).map { |err| err['error'] || JSONSchemer::Errors.pretty(err) }
+    end
+
     private
+
+    def normalize_raw_attributes(value)
+      case value
+      when Hash
+        value.each_with_object({}) { |(k, v), h| h[k.to_s] = normalize_raw_attributes(v) }
+      when Array
+        value.map { |v| normalize_raw_attributes(v) }
+      when ZfsMgmt::Zfs
+        extract_raw_from_model(value)
+      else
+        value
+      end
+    end
+
+    def validate_with_json_schemer
+      unless @raw_attributes.is_a?(Hash)
+        errors.add(:base, 'expected top-level table')
+        return
+      end
+
+      self.class.json_schemer.validate(@raw_attributes).each do |err|
+        pointer = err['data_pointer'].to_s
+        segments = pointer.sub(/\A\//, '').split('/').map { |s| s.gsub('~1', '/').gsub('~0', '~') }
+        top_key = segments.first
+        message = err['error'] || JSONSchemer::Errors.pretty(err)
+
+        if top_key == 'zfs' && segments[1]
+          errors.add(:zfs, "#{segments[1]}: #{message}")
+        elsif TOP_LEVEL_KEYS.include?(top_key)
+          errors.add(top_key.to_sym, message)
+        else
+          errors.add(:base, message)
+        end
+      end
+    end
 
     def zfs_hash_layers_for(dataset_name, key)
       layers = []
@@ -415,121 +455,6 @@ module ZfsMgmt
       raw['destination'] = model.destination_base if model.destination_base
       raw['source'] = model.source_base if model.source_base
       raw
-    end
-
-    def validate_excludes
-      unless excludes.is_a?(Array) && excludes.all? { |item| item.is_a?(String) }
-        errors.add(:excludes, 'must be an array of strings')
-      end
-    end
-
-    def validate_overrides
-      validate_top_level_hash(:overrides, overrides, 'hash of property=value pairs')
-    end
-
-    def validate_ssh_config
-      validate_top_level_hash(:ssh_config, ssh_config, 'hash of option=value pairs', table_hint: 'use [ssh_config], not [[ssh_config]]')
-    end
-
-    def validate_mbuffer
-      return if mbuffer.nil? || mbuffer == true || mbuffer == false
-
-      errors.add(:mbuffer, 'must be a boolean')
-    end
-
-    def validate_mbuffer_size
-      return if mbuffer_size.nil? || mbuffer_size.is_a?(String)
-
-      errors.add(:mbuffer_size, 'must be a string')
-    end
-
-    def validate_top_level_hash(attr, value, expected_desc, table_hint: nil)
-      if value.is_a?(Array) && table_hint
-        errors.add(attr, "must be a #{expected_desc} (#{table_hint})")
-        return
-      end
-
-      unless value.is_a?(Hash)
-        errors.add(attr, "must be a #{expected_desc}")
-        return
-      end
-
-      value.each do |k, v|
-        unless k.is_a?(String) && v.is_a?(String)
-          errors.add(attr, "#{k}: property and value must be strings")
-        end
-      end
-    end
-
-    def validate_zfs_entries
-      unless zfs.is_a?(Hash)
-        errors.add(:zfs, 'must be a hash keyed by dataset name')
-        return
-      end
-
-      zfs.each do |dataset_name, zfs_obj|
-        unless zfs_obj.is_a?(ZfsMgmt::Zfs)
-          if zfs_obj.is_a?(Array)
-            errors.add(:zfs, "#{dataset_name}: must be a Zfs configuration table (use [zfs.\"#{dataset_name}\"], not [[zfs.\"#{dataset_name}\"]])")
-          else
-            errors.add(:zfs, "#{dataset_name}: must be a Zfs configuration table")
-          end
-          next
-        end
-        raw_entry = @raw_zfs[dataset_name]
-        if raw_entry
-          if raw_entry.key?('destination')
-            raw_dest = raw_entry['destination']
-            valid_dest = raw_dest.is_a?(String) || (raw_dest.is_a?(Array) && raw_dest.all? { |item| item.is_a?(String) })
-            unless valid_dest
-              errors.add(:zfs, "#{dataset_name}: destination must be a string or an array of strings")
-            end
-          end
-          if raw_entry.key?('source') && !raw_entry['source'].is_a?(String)
-            errors.add(:zfs, "#{dataset_name}: source must be a string")
-          end
-          if raw_entry.key?('excludes')
-            raw_excl = raw_entry['excludes']
-            unless raw_excl.is_a?(Array) && raw_excl.all? { |item| item.is_a?(String) }
-              errors.add(:zfs, "#{dataset_name}: excludes must be an array of strings")
-            end
-          end
-          if raw_entry.key?('overrides')
-            validate_per_zfs_hash(dataset_name, 'overrides', raw_entry['overrides'], 'table of property=value pairs', 'hash of property=value pairs')
-          end
-          if raw_entry.key?('ssh_config')
-            validate_per_zfs_hash(dataset_name, 'ssh_config', raw_entry['ssh_config'], 'table of option=value pairs', 'hash of option=value pairs')
-          end
-          if raw_entry.key?('mbuffer')
-            raw_mbuffer = raw_entry['mbuffer']
-            unless raw_mbuffer == true || raw_mbuffer == false
-              errors.add(:zfs, "#{dataset_name}: mbuffer must be a boolean")
-            end
-          end
-          if raw_entry.key?('mbuffer_size')
-            unless raw_entry['mbuffer_size'].is_a?(String)
-              errors.add(:zfs, "#{dataset_name}: mbuffer_size must be a string")
-            end
-          end
-        end
-        unless zfs_obj.valid?
-          errors.add(:zfs, "#{dataset_name}: #{zfs_obj.errors.full_messages.join(', ')}")
-        end
-      end
-    end
-
-    def validate_per_zfs_hash(dataset_name, key, raw_val, table_desc, hash_desc)
-      if raw_val.is_a?(Array)
-        errors.add(:zfs, "#{dataset_name}: #{key} must be a #{table_desc} (use [zfs.\"#{dataset_name}\".#{key}], not [[zfs.\"#{dataset_name}\".#{key}]])")
-      elsif !raw_val.is_a?(Hash)
-        errors.add(:zfs, "#{dataset_name}: #{key} must be a #{hash_desc}")
-      else
-        raw_val.each do |k, v|
-          unless k.is_a?(String) && v.is_a?(String)
-            errors.add(:zfs, "#{dataset_name}: #{key}.#{k}: property and value must be strings")
-          end
-        end
-      end
     end
   end
 end

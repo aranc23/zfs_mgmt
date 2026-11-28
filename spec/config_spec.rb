@@ -47,7 +47,7 @@ RSpec.describe ZfsMgmt::Config do
 
       arr_ssh = described_class.from_hash("ssh_config" => [{ "BatchMode" => "no" }])
       expect(arr_ssh).not_to be_valid
-      expect(arr_ssh.errors[:ssh_config].join).to include("[ssh_config]")
+      expect(arr_ssh.errors[:ssh_config]).not_to be_empty
 
       bad_ssh_val = described_class.from_hash("ssh_config" => { "ConnectTimeout" => 10 })
       expect(bad_ssh_val).not_to be_valid
@@ -63,11 +63,11 @@ RSpec.describe ZfsMgmt::Config do
 
       bad_per_zfs_mbuffer = described_class.from_hash("zfs" => { "pool/ds" => { "mbuffer" => "no" } })
       expect(bad_per_zfs_mbuffer).not_to be_valid
-      expect(bad_per_zfs_mbuffer.errors[:zfs].join).to include("pool/ds: mbuffer must be a boolean")
+      expect(bad_per_zfs_mbuffer.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/mbuffer")
 
       bad_per_zfs_mbuffer_size = described_class.from_hash("zfs" => { "pool/ds" => { "mbuffer_size" => 256 } })
       expect(bad_per_zfs_mbuffer_size).not_to be_valid
-      expect(bad_per_zfs_mbuffer_size.errors[:zfs].join).to include("pool/ds: mbuffer_size must be a string")
+      expect(bad_per_zfs_mbuffer_size.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/mbuffer_size")
 
       bad_excl = described_class.from_hash("excludes" => "mountpoint")
       expect(bad_excl).not_to be_valid
@@ -181,10 +181,10 @@ RSpec.describe ZfsMgmt::Config do
           remote = "root@host"
         TOML
 
-        expect($logger).to receive(:error).with(/invalid configuration.*pool\/zfs\/zfs2.*must be a Zfs configuration table/)
+        expect($logger).to receive(:error).with(/invalid configuration.*pool\/zfs\/zfs2.*is not an object/)
         expect { described_class.load_dir(dir) }.to raise_error(
           ZfsMgmt::ConfigError,
-          /invalid configuration.*pool\/zfs\/zfs2.*must be a Zfs configuration table/
+          /invalid configuration.*pool\/zfs\/zfs2.*is not an object/
         )
       end
 
@@ -195,7 +195,7 @@ RSpec.describe ZfsMgmt::Config do
       )
       expect(cfg).not_to be_valid
       expect(cfg.errors[:zfs].join).to include("pool/zfs/zfs2")
-      expect(cfg.errors[:zfs].join).to include("must be a Zfs configuration table")
+      expect(cfg.errors[:zfs].join).to include("is not an object")
     end
 
     it "loads per-zfs excludes and [zfs.\"dataset\".overrides] from TOML files and rejects [[zfs.\"dataset\".overrides]]" do
@@ -242,36 +242,36 @@ RSpec.describe ZfsMgmt::Config do
           stuff = "nonsense"
         TOML
 
-        expect($logger).to receive(:error).with(/invalid configuration.*pool\/zfs\/zfs2.*overrides must be a table/)
+        expect($logger).to receive(:error).with(/invalid configuration.*pool\/zfs\/zfs2.*overrides.*is not an object/)
         expect { described_class.load_dir(dir) }.to raise_error(
           ZfsMgmt::ConfigError,
-          /invalid configuration.*pool\/zfs\/zfs2.*overrides must be a table/
+          /invalid configuration.*pool\/zfs\/zfs2.*overrides.*is not an object/
         )
       end
 
       bad_per_zfs_excl = described_class.from_hash("zfs" => { "pool/ds" => { "excludes" => "mountpoint" } })
       expect(bad_per_zfs_excl).not_to be_valid
-      expect(bad_per_zfs_excl.errors[:zfs].join).to include("pool/ds: excludes must be an array of strings")
+      expect(bad_per_zfs_excl.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/excludes")
 
       bad_per_zfs_ovr = described_class.from_hash("zfs" => { "pool/ds" => { "overrides" => { "canmount" => 123 } } })
       expect(bad_per_zfs_ovr).not_to be_valid
-      expect(bad_per_zfs_ovr.errors[:zfs].join).to include("pool/ds: overrides.canmount: property and value must be strings")
+      expect(bad_per_zfs_ovr.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/overrides/canmount")
 
       bad_dest_int = described_class.from_hash("zfs" => { "pool/ds" => { "destination" => 123 } })
       expect(bad_dest_int).not_to be_valid
-      expect(bad_dest_int.errors[:zfs].join).to include("pool/ds: destination must be a string or an array of strings")
+      expect(bad_dest_int.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/destination")
 
       bad_dest_arr = described_class.from_hash("zfs" => { "pool/ds" => { "destination" => ["backup/a", 456] } })
       expect(bad_dest_arr).not_to be_valid
-      expect(bad_dest_arr.errors[:zfs].join).to include("pool/ds: destination must be a string or an array of strings")
+      expect(bad_dest_arr.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/destination")
 
       bad_src_int = described_class.from_hash("zfs" => { "pool/ds" => { "source" => 123 } })
       expect(bad_src_int).not_to be_valid
-      expect(bad_src_int.errors[:zfs].join).to include("pool/ds: source must be a string")
+      expect(bad_src_int.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/source")
 
       bad_src_arr = described_class.from_hash("zfs" => { "pool/ds" => { "source" => ["tank/a"] } })
       expect(bad_src_arr).not_to be_valid
-      expect(bad_src_arr.errors[:zfs].join).to include("pool/ds: source must be a string")
+      expect(bad_src_arr.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/source")
     end
 
     it "supports recv and source in TOML config including inheritance and [user@]host:path syntax" do
@@ -387,7 +387,7 @@ RSpec.describe ZfsMgmt::Config do
       end
     end
 
-    it "warns on unknown top-level and per-dataset config keys" do
+    it "warns and invalidates unknown top-level and per-dataset config keys" do
       expect($logger).to receive(:warn).with("unknown config key 'bogus_top'")
       expect($logger).to receive(:warn).with("unknown config property 'snaphsot' on pool/ds")
 
@@ -400,8 +400,9 @@ RSpec.describe ZfsMgmt::Config do
           }
         }
       )
-      expect(cfg).to be_valid
-      expect(cfg.zfs["pool/ds"].manage).to eq(true)
+      expect(cfg).not_to be_valid
+      expect(cfg.errors[:base].join).to include("/bogus_top", "disallowed additional property")
+      expect(cfg.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/snaphsot", "disallowed additional property")
     end
   end
 
@@ -574,16 +575,16 @@ RSpec.describe ZfsMgmt::Config do
           BatchMode = "no"
         TOML
 
-        expect($logger).to receive(:error).with(/invalid configuration.*pool\/zfs\/zfs2.*ssh_config must be a table/)
+        expect($logger).to receive(:error).with(/invalid configuration.*pool\/zfs\/zfs2.*ssh_config.*is not an object/)
         expect { described_class.load_dir(dir) }.to raise_error(
           ZfsMgmt::ConfigError,
-          /invalid configuration.*pool\/zfs\/zfs2.*ssh_config must be a table/
+          /invalid configuration.*pool\/zfs\/zfs2.*ssh_config.*is not an object/
         )
       end
 
       bad_per_zfs_ssh = described_class.from_hash("zfs" => { "pool/ds" => { "ssh_config" => { "ConnectTimeout" => 10 } } })
       expect(bad_per_zfs_ssh).not_to be_valid
-      expect(bad_per_zfs_ssh.errors[:zfs].join).to include("pool/ds: ssh_config.ConnectTimeout: property and value must be strings")
+      expect(bad_per_zfs_ssh.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/ssh_config/ConnectTimeout")
     end
 
     it "loads and merges top-level and per-dataset mbuffer and mbuffer_size options with inheritance" do
@@ -912,6 +913,79 @@ RSpec.describe ZfsMgmt::Config do
         # No files and no --all fails
         _out, _err, status = Open3.capture3(RbConfig.ruby, "-I", lib_dir, zfsmgr_bin, "config", "validate")
         expect(status.exitstatus).to eq(1)
+      end
+    end
+
+    it "rejects unknown top-level/per-dataset keys and per-dataset schema violations matching schema/config.schema.json" do
+      require "open3"
+      require "rbconfig"
+
+      example_path = File.expand_path("../examples/config.toml", __dir__)
+      expect(described_class.validate_file(example_path)).to eq({
+        path: example_path,
+        valid: true,
+        error: nil
+      })
+
+      Dir.mktmpdir do |dir|
+        # Issue #62 exact reproduction: ["data/stuff"] instead of [zfs."data/stuff"]
+        repro_path = File.join(dir, "50-puppet.toml")
+        File.write(repro_path, <<~TOML)
+          ["data/stuff"]
+          recv = false
+          send = false
+        TOML
+        res_repro = described_class.validate_file(repro_path)
+        expect(res_repro[:valid]).to eq(false)
+        expect(res_repro[:error]).to match(/data~1stuff.*disallowed additional property/)
+
+        out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib_dir, zfsmgr_bin, "config", "validate", repro_path)
+        expect(status.exitstatus).to eq(1)
+        expect(err).to include("disallowed additional property")
+        expect(out).to eq("")
+
+        out, err, status = Open3.capture3(
+          RbConfig.ruby, "-I", lib_dir, zfsmgr_bin,
+          "config", "validate", "--quiet", "--loglevel", "none", repro_path
+        )
+        expect(status.exitstatus).to eq(1)
+        expect(out).to eq("")
+        expect(err).to eq("")
+
+        # Unknown top-level scalar key
+        unknown_top = File.join(dir, "unknown_top.toml")
+        File.write(unknown_top, "bogus = true\n")
+        expect(described_class.validate_file(unknown_top)[:valid]).to eq(false)
+        expect(described_class.validate_file(unknown_top)[:error]).to match(/\/bogus.*disallowed additional property/)
+
+        # Unknown per-dataset property (typo)
+        unknown_zfs_prop = File.join(dir, "unknown_zfs_prop.toml")
+        File.write(unknown_zfs_prop, <<~TOML)
+          [zfs."data/stuff"]
+          snaphsot = true
+        TOML
+        res_typo = described_class.validate_file(unknown_zfs_prop)
+        expect(res_typo[:valid]).to eq(false)
+        expect(res_typo[:error]).to match(/\/zfs\/data~1stuff\/snaphsot.*disallowed additional property/)
+
+        # Per-dataset schema type, oneOf, pattern, and nested object violations
+        invalid_cases = {
+          "manage_str.toml" => ["[zfs.\"data/stuff\"]\nmanage = \"true\"\n", /\/zfs\/data~1stuff\/manage.*is not a boolean/],
+          "send_bogus.toml" => ["[zfs.\"data/stuff\"]\nsend = \"bogus\"\n", /\/zfs\/data~1stuff\/send/],
+          "recv_int.toml" => ["[zfs.\"data/stuff\"]\nrecv = 123\n", /\/zfs\/data~1stuff\/recv/],
+          "snapshot_bad.toml" => ["[zfs.\"data/stuff\"]\nsnapshot = \"invalid\"\n", /\/zfs\/data~1stuff\/snapshot/],
+          "policy_multiline.toml" => ["[zfs.\"data/stuff\"]\npolicy = \"7d\\nbogus\"\n", /\/zfs\/data~1stuff\/policy.*does not match pattern/],
+          "dest_int_arr.toml" => ["[zfs.\"data/stuff\"]\ndestination = [123]\n", /\/zfs\/data~1stuff\/destination/],
+          "override_int.toml" => ["[zfs.\"data/stuff\".overrides]\ncanmount = 123\n", /\/zfs\/data~1stuff\/overrides\/canmount.*is not a string/]
+        }
+
+        invalid_cases.each do |filename, (content, pattern)|
+          p = File.join(dir, filename)
+          File.write(p, content)
+          res = described_class.validate_file(p)
+          expect(res[:valid]).to eq(false), "expected #{filename} to fail validation"
+          expect(res[:error]).to match(pattern), "expected #{filename} error #{res[:error].inspect} to match #{pattern}"
+        end
       end
     end
   end
