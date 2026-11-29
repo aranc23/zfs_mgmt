@@ -33,7 +33,7 @@ module ZfsMgmt
       property :hold, T::Boolean, optional: true,
                description: 'Whether to automatically manage ZFS snapshot holds during zfs send/recv (defaults to false)'
       property :hold_tag, String, optional: true, pattern: '\A\S+\z',
-               description: 'ZFS hold tag name used for automatic snapshot hold management (defaults to "zfsmgmt")'
+               description: 'ZFS hold tag prefix used for automatic snapshot hold management (defaults to "zfsmgmt"; scoped per transfer leg as <hold_tag>:send:<host>:<dataset> or <hold_tag>:recv:<host>:<dataset>)'
       property :zfs, T::Hash[String, ZfsMgmt::Zfs], optional: true,
                description: 'Per-dataset ZFS configuration keyed by dataset name'
     end

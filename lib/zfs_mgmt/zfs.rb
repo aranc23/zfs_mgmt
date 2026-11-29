@@ -165,7 +165,7 @@ module ZfsMgmt
       property :hold, T::Boolean, optional: true, default: false,
                description: 'Whether to automatically manage ZFS snapshot holds during zfs send/recv'
       property :hold_tag, String, optional: true, pattern: '\A\S+\z',
-               description: 'ZFS hold tag name used for automatic snapshot hold management (defaults to "zfsmgmt")'
+               description: 'ZFS hold tag prefix used for automatic snapshot hold management (defaults to "zfsmgmt"; scoped per transfer leg as <hold_tag>:send:<host>:<dataset> or <hold_tag>:recv:<host>:<dataset>)'
 
       # Restic backup properties
       property :restic_backup, T::Boolean, optional: true, default: false,

@@ -15,6 +15,8 @@ require 'timeout'
 require 'pstore'
 require 'json'
 require 'fileutils'
+require 'socket'
+require 'digest'
 
 $logger = Logger.new(STDERR, progname: 'zfs_mgmt')
 
@@ -104,6 +106,7 @@ module ZfsMgmt
 
   DEFAULT_SSH_CONFIG = { 'BatchMode' => 'yes' }.freeze
   DEFAULT_HOLD_TAG = 'zfsmgmt'.freeze
+  MAX_HOLD_TAG_LENGTH = 200
 
   def self.parse_kv_entry(entry, context: nil, label: 'override')
     str = entry.to_s.strip
@@ -1012,12 +1015,48 @@ module ZfsMgmt
     DEFAULT_HOLD_TAG
   end
 
+  def self.local_hostname
+    Socket.gethostname
+  end
+
+  def self.effective_hold_tag(base_tag, operation:, state_destination:, recv_dataset:)
+    op = (operation == 'recv') ? 'recv' : 'send'
+    host = if op == 'recv'
+             local_hostname
+           else
+             remote, = parse_destination(state_destination)
+             remote && !remote.empty? ? remote.split('@', 2).last : 'local'
+           end
+    raw_tag = "#{base_tag}:#{op}:#{host}:#{recv_dataset}"
+    sanitized = raw_tag.gsub(/[^A-Za-z0-9._:\/-]/, '_')
+    return sanitized if sanitized.bytesize <= MAX_HOLD_TAG_LENGTH
+
+    digest = Digest::SHA256.hexdigest(sanitized)[0, 16]
+    "#{sanitized.byteslice(0, MAX_HOLD_TAG_LENGTH - 17)}-#{digest}"
+  end
+
   def self.send_replicate?(options, zfs_obj)
     opts = options || {}
     ['replicate', :replicate].each do |k|
       return opts[k] if key_comp?(opts, k, [true, false])
     end
     zfs_obj.send_replicate == true
+  end
+
+  def self.send_holds?(options, zfs_obj)
+    opts = options || {}
+    ['holds', :holds].each do |k|
+      return opts[k] if key_comp?(opts, k, [true, false])
+    end
+    zfs_obj.send_holds == true
+  end
+
+  def self.recv_drop_holds?(options, zfs_obj)
+    opts = options || {}
+    ['drop_holds', :drop_holds].each do |k|
+      return opts[k] if key_comp?(opts, k, [true, false])
+    end
+    zfs_obj.recv_drop_holds == true
   end
 
   def self.transfer_noop?(options, zfs_obj)
@@ -1028,15 +1067,58 @@ module ZfsMgmt
     zfs_obj.recv_noop == true
   end
 
-  def self.ensure_snapshot_hold(hold_tag, snapshot, snap_info: nil, recursive: false, command_prefix: [])
+  def self.foreign_managed_hold?(tag, base_tag:, keep_tag:)
+    return false if tag == keep_tag
+
+    tag.start_with?("#{base_tag}:send:") || tag.start_with?("#{base_tag}:recv:")
+  end
+
+  def self.release_foreign_holds_on_snapshot(snapshot, holds, base_tag:, keep_tag:, recursive: false, command_prefix: [])
+    return unless holds.is_a?(Array)
+
+    holds.each do |tag|
+      next unless foreign_managed_hold?(tag, base_tag: base_tag, keep_tag: keep_tag)
+
+      safe_zfs_release(tag, snapshot, recursive: recursive, command_prefix: command_prefix)
+    end
+  end
+
+  def self.release_leaked_holds_on_snapshots(source_snaps_list, send_snaps:, send_dataset:, recv_dataset:, base_tag:, keep_tag:, recursive: false, command_prefix: [])
+    return unless source_snaps_list.is_a?(Array)
+
+    source_snaps_list.each do |src_snap|
+      info = send_snaps[src_snap]
+      next if info.is_a?(Hash) && info.key?('userrefs') && info['userrefs'].to_i == 0
+
+      recv_snap = src_snap.sub(/\A#{Regexp.escape(send_dataset)}@/, "#{recv_dataset}@")
+      begin
+        holds = zfs_holds(recv_snap, recursive: recursive, command_prefix: command_prefix)
+      rescue StandardError => e
+        $logger.error("unable to inspect holds on #{recv_snap}: #{e.message}")
+        next
+      end
+      release_foreign_holds_on_snapshot(recv_snap, holds, base_tag: base_tag, keep_tag: keep_tag, recursive: recursive, command_prefix: command_prefix)
+    end
+  end
+
+  def self.ensure_snapshot_hold(hold_tag, snapshot, snap_info: nil, recursive: false, command_prefix: [], foreign_base_tag: nil)
+    existing_holds = nil
     unless snap_info.is_a?(Hash) && snap_info.key?('userrefs') && snap_info['userrefs'].to_i == 0
       existing_holds = zfs_holds(snapshot, recursive: recursive, command_prefix: command_prefix)
-      return [true, false] if existing_holds.include?(hold_tag)
+      if existing_holds.include?(hold_tag)
+        if foreign_base_tag
+          release_foreign_holds_on_snapshot(snapshot, existing_holds, base_tag: foreign_base_tag, keep_tag: hold_tag, recursive: recursive, command_prefix: command_prefix)
+        end
+        return [true, false]
+      end
     end
 
     zfs_hold(hold_tag, snapshot, recursive: recursive, command_prefix: command_prefix)
     if snap_info.is_a?(Hash) && !snap_info.frozen?
       snap_info['userrefs'] = snap_info['userrefs'].to_i + 1
+    end
+    if foreign_base_tag && existing_holds
+      release_foreign_holds_on_snapshot(snapshot, existing_holds, base_tag: foreign_base_tag, keep_tag: hold_tag, recursive: recursive, command_prefix: command_prefix)
     end
     [true, true]
   rescue StandardError => e
@@ -1074,11 +1156,11 @@ module ZfsMgmt
     end
   end
 
-  def self.reconcile_synced_holds(hold_tag, send_snap:, recv_snap:, send_snaps:, recv_snaps:, recursive:, send_prefix:, recv_prefix:)
+  def self.reconcile_synced_holds(hold_tag, send_snap:, recv_snap:, send_snaps:, recv_snaps:, recursive:, send_prefix:, recv_prefix:, recv_foreign_base_tag: nil)
     send_ok, = ensure_snapshot_hold(hold_tag, send_snap, snap_info: send_snaps[send_snap], recursive: recursive, command_prefix: send_prefix)
     return unless send_ok
 
-    recv_ok, = ensure_snapshot_hold(hold_tag, recv_snap, snap_info: recv_snaps[recv_snap], recursive: recursive, command_prefix: recv_prefix)
+    recv_ok, = ensure_snapshot_hold(hold_tag, recv_snap, snap_info: recv_snaps[recv_snap], recursive: recursive, command_prefix: recv_prefix, foreign_base_tag: recv_foreign_base_tag)
     return unless recv_ok
 
     release_stale_holds(hold_tag, send_snaps, keep_snapshot: send_snap, recursive: recursive, command_prefix: send_prefix)
@@ -1089,9 +1171,13 @@ module ZfsMgmt
     sorted = send_snaps.keys.sort { |a, b| send_snaps[a]['creation'] <=> send_snaps[b]['creation'] }
     local_recv_only = (operation == 'recv' && recv_prefix.empty?)
     manage_holds = hold_enabled?(options, zfs_obj) && !transfer_noop?(options, zfs_obj)
-    hold_tag = resolve_hold_tag(options, zfs_obj)
+    base_hold_tag = resolve_hold_tag(options, zfs_obj)
+    hold_tag = effective_hold_tag(base_hold_tag, operation: operation, state_destination: state_destination, recv_dataset: recv_dataset)
+    cleanup_leaked_holds = send_holds?(options, zfs_obj) && !recv_drop_holds?(options, zfs_obj)
+    recv_foreign_base_tag = cleanup_leaked_holds ? base_hold_tag : nil
     replicating = send_replicate?(options, zfs_obj)
     holds_reconciled_for_newest = false
+    resumed_transfer = false
 
     # does the receiving zfs already exist?
     recv_zfs_state = ''
@@ -1138,8 +1224,19 @@ module ZfsMgmt
       end
       if manage_holds
         recv_source = source.sub(/\A#{Regexp.escape(send_dataset)}@/, "#{recv_dataset}@")
-        recv_ok, = ensure_snapshot_hold(hold_tag, recv_source, snap_info: nil, recursive: replicating, command_prefix: recv_prefix)
+        recv_ok, = ensure_snapshot_hold(hold_tag, recv_source, snap_info: nil, recursive: replicating, command_prefix: recv_prefix, foreign_base_tag: recv_foreign_base_tag)
         if recv_ok
+          if cleanup_leaked_holds && replicating
+            prior_snaps = sorted.reject { |s| s == source }
+            release_leaked_holds_on_snapshots(prior_snaps,
+                                              send_snaps: send_snaps,
+                                              send_dataset: send_dataset,
+                                              recv_dataset: recv_dataset,
+                                              base_tag: base_hold_tag,
+                                              keep_tag: hold_tag,
+                                              recursive: replicating,
+                                              command_prefix: recv_prefix)
+          end
           release_stale_holds(hold_tag, send_snaps, keep_snapshot: source, recursive: replicating, command_prefix: send_prefix)
           holds_reconciled_for_newest = (source == sorted[-1])
         end
@@ -1154,6 +1251,7 @@ module ZfsMgmt
       unless status && status.success?
         return
       end
+      resumed_transfer = true
     end
 
     # the zfs already exists, so update with incremental
@@ -1185,7 +1283,8 @@ module ZfsMgmt
                                recv_snaps: recv_snaps,
                                recursive: replicating,
                                send_prefix: send_prefix,
-                               recv_prefix: recv_prefix)
+                               recv_prefix: recv_prefix,
+                               recv_foreign_base_tag: (resumed_transfer ? recv_foreign_base_tag : nil))
       end
       return
     end
@@ -1215,8 +1314,22 @@ module ZfsMgmt
         record_send_state(state_source, status, destination: state_destination, operation: operation) unless options[:noop]
         if status && status.success?
           if manage_holds
-            recv_ok, = ensure_snapshot_hold(hold_tag, newest_on_recv, snap_info: nil, recursive: replicating, command_prefix: recv_prefix)
+            recv_ok, = ensure_snapshot_hold(hold_tag, newest_on_recv, snap_info: nil, recursive: replicating, command_prefix: recv_prefix, foreign_base_tag: recv_foreign_base_tag)
             if recv_ok
+              if cleanup_leaked_holds && i_opt == '-I'
+                prev_idx = sorted.index(matching_send_snap)
+                intermediary_snaps = prev_idx ? sorted[(prev_idx + 1)...(sorted.length - 1)] : []
+                unless intermediary_snaps.empty?
+                  release_leaked_holds_on_snapshots(intermediary_snaps,
+                                                    send_snaps: send_snaps,
+                                                    send_dataset: send_dataset,
+                                                    recv_dataset: recv_dataset,
+                                                    base_tag: base_hold_tag,
+                                                    keep_tag: hold_tag,
+                                                    recursive: replicating,
+                                                    command_prefix: recv_prefix)
+                end
+              end
               release_stale_holds(hold_tag, send_snaps, keep_snapshot: target_send_snap, recursive: replicating, command_prefix: send_prefix)
               release_stale_holds(hold_tag, recv_snaps, keep_snapshot: newest_on_recv, recursive: replicating, command_prefix: recv_prefix)
             end

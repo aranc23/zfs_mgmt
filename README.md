@@ -440,25 +440,36 @@ Boolean (`true`/`on`, or `false`/`off`). When enabled during
 `zfsmgr send all` or `zfsmgr recv all`, automatically manages ZFS snapshot
 holds so snapshot retention/destroy policies cannot remove the last
 replicated common snapshot:
+- Uses a transfer-leg-scoped hold tag (`<hold_tag>:send:<host>:<dataset>` or
+  `<hold_tag>:recv:<local_hostname>:<dataset>`) so relay datasets (configured
+  for both `recv` and `send`), multi-destination sends, and multiple pullers
+  never release another leg's hold prematurely.
 - Before starting a transfer (unless `--noop` / `recv_noop` is active), places
   the hold (using `-r` when `send_replicate` / `--replicate` is active) on the
   snapshot being sent.
 - On transfer failure, releases the newly placed hold on the sending side so
   failed transfers do not leak holds (pre-existing holds are preserved).
 - On transfer success, places the hold on the newly received snapshot on the
-  receiving side and releases previous/stale holds matching the configured hold
-  tag on both sending and receiving sides (leaving unrelated holds untouched).
+  receiving side and releases previous/stale holds matching the current leg's
+  tag on both sending and receiving sides (leaving other legs' holds and
+  unrelated holds untouched). When `send_holds` (`zfs send -h`) is active
+  without `recv_drop_holds` (`zfs recv -h`), any foreign `<hold_tag>:send:*`
+  or `<hold_tag>:recv:*` holds leaked onto newly received snapshots are also
+  released automatically.
 - When source and destination are already in sync, ensures the latest common
   snapshot is held on both sides and cleans up any stale holds matching the
-  configured hold tag.
+  current leg's tag.
 
 Configurable at top-level config (`hold`), per-dataset config
 (`[zfs."<dataset>"]`), ZFS user property (`zfsmgmt:hold`), and CLI
 (`--hold` / `--no-hold`).
 
 ### zfsmgmt:hold_tag (default: zfsmgmt)
-Non-empty hold tag string (without whitespace) used by automatic snapshot hold
-management (`zfsmgmt:hold` / `--hold`). Configurable at top-level config
+Non-empty hold tag prefix string (without whitespace) used by automatic snapshot
+hold management (`zfsmgmt:hold` / `--hold`). Scoped per transfer leg as
+`<hold_tag>:send:<host>:<recv_dataset>` (with `local` when sending locally) or
+`<hold_tag>:recv:<local_hostname>:<recv_dataset>` (sanitized and capped at
+200 bytes with a SHA256 suffix when necessary). Configurable at top-level config
 (`hold_tag`), per-dataset config (`[zfs."<dataset>"]`), ZFS user property
 (`zfsmgmt:hold_tag`), and CLI (`--hold-tag`).
 

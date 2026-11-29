@@ -40,7 +40,7 @@
     },
     "hold_tag": {
       "type": "string",
-      "description": "ZFS hold tag name used for automatic snapshot hold management (defaults to \"zfsmgmt\")",
+      "description": "ZFS hold tag prefix used for automatic snapshot hold management (defaults to \"zfsmgmt\"; scoped per transfer leg as <hold_tag>:send:<host>:<dataset> or <hold_tag>:recv:<host>:<dataset>)",
       "pattern": "^\\S+$"
     },
     "zfs": {
@@ -294,7 +294,7 @@
           },
           "hold_tag": {
             "type": "string",
-            "description": "ZFS hold tag name used for automatic snapshot hold management (defaults to \"zfsmgmt\")",
+            "description": "ZFS hold tag prefix used for automatic snapshot hold management (defaults to \"zfsmgmt\"; scoped per transfer leg as <hold_tag>:send:<host>:<dataset> or <hold_tag>:recv:<host>:<dataset>)",
             "pattern": "^\\S+$"
           },
           "restic_backup": {
