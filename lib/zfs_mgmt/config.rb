@@ -12,7 +12,7 @@ module ZfsMgmt
   class Config
     include EasyTalk::Model
 
-    TOP_LEVEL_KEYS = %w[excludes overrides ssh_config mbuffer mbuffer_size zfs].freeze
+    TOP_LEVEL_KEYS = %w[excludes overrides ssh_config mbuffer mbuffer_size hold hold_tag zfs].freeze
     JSON_SCHEMA_DRAFT = 'http://json-schema.org/draft-07/schema#'
     JSON_SCHEMA_URL = 'https://raw.githubusercontent.com/aranc23/zfs_mgmt/master/schema/config.schema.json'
 
@@ -30,6 +30,10 @@ module ZfsMgmt
                description: 'Whether to insert mbuffer between zfs send and zfs recv (defaults to true)'
       property :mbuffer_size, String, optional: true,
                description: 'Buffer size passed to mbuffer -m option (e.g. 512M, 1G)'
+      property :hold, T::Boolean, optional: true,
+               description: 'Whether to automatically manage ZFS snapshot holds during zfs send/recv (defaults to false)'
+      property :hold_tag, String, optional: true, pattern: '\A\S+\z',
+               description: 'ZFS hold tag name used for automatic snapshot hold management (defaults to "zfsmgmt")'
       property :zfs, T::Hash[String, ZfsMgmt::Zfs], optional: true,
                description: 'Per-dataset ZFS configuration keyed by dataset name'
     end
@@ -73,6 +77,8 @@ module ZfsMgmt
 
       super_attrs[:mbuffer] = raw_attrs['mbuffer'] if raw_attrs.key?('mbuffer')
       super_attrs[:mbuffer_size] = raw_attrs['mbuffer_size'] if raw_attrs.key?('mbuffer_size')
+      super_attrs[:hold] = raw_attrs['hold'] if raw_attrs.key?('hold')
+      super_attrs[:hold_tag] = raw_attrs['hold_tag'] if raw_attrs.key?('hold_tag')
 
       if raw_attrs.key?('zfs')
         raw_zfs_input = raw_attrs['zfs']

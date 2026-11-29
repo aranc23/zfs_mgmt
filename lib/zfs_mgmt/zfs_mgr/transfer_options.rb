@@ -28,5 +28,7 @@ module ZfsMgmt::ZfsMgr::TransferOptions
 
     method_option :mbuffer, :desc => "insert mbuffer between send and recv (defaults to true unless disabled)", :type => :boolean
     method_option :mbuffer_size, :desc => "passed to mbuffer -m option", :type => :string
+    method_option :hold, :desc => "automatically place/release ZFS snapshot holds on the replicated snapshot (defaults to false unless enabled)", :type => :boolean
+    method_option :hold_tag, :desc => "ZFS hold tag name used when automatic snapshot hold management is enabled (defaults to 'zfsmgmt')", :type => :string
   end
 end

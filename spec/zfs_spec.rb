@@ -45,6 +45,8 @@ RSpec.describe ZfsMgmt::Zfs do
         "recv_force",
         "mbuffer",
         "mbuffer_size",
+        "hold",
+        "hold_tag",
         "excludes",
         "overrides",
         "ssh_config",
@@ -54,6 +56,9 @@ RSpec.describe ZfsMgmt::Zfs do
       expect(props["strategy"]["enum"]).to eq(%w[oldest youngest])
       expect(props["recv_state"]["default"]).to eq(true)
       expect(props["mbuffer"]["default"]).to eq(true)
+      expect(props["hold"]["default"]).to eq(false)
+      expect(props["hold"]["type"]).to eq("boolean")
+      expect(props["hold_tag"]["type"]).to eq("string")
       expect(props["send"]["type"]).to eq("boolean")
       expect(props["recv"]["type"]).to eq("boolean")
       expect(props["source"]["type"]).to eq("string")
@@ -83,6 +88,8 @@ RSpec.describe ZfsMgmt::Zfs do
       expect(zfs.recv_state).to eq(true)
       expect(zfs.mbuffer).to eq(true)
       expect(zfs.mbuffer_size).to be_nil
+      expect(zfs.hold).to eq(false)
+      expect(zfs.hold_tag).to be_nil
       expect(zfs.excludes).to eq([])
       expect(zfs.overrides).to eq({})
       expect(zfs.override_options).to eq([])
@@ -161,6 +168,14 @@ RSpec.describe ZfsMgmt::Zfs do
       expect(described_class.new(name: "tank/data", mbuffer: false, mbuffer_size: "512M")).to be_valid
       expect(described_class.new(name: "tank/data", mbuffer: "false")).not_to be_valid
       expect(described_class.new(name: "tank/data", mbuffer_size: 512)).not_to be_valid
+    end
+
+    it "validates hold is a boolean and hold_tag is a non-empty string without whitespace" do
+      expect(described_class.new(name: "tank/data", hold: true, hold_tag: "my_hold")).to be_valid
+      expect(described_class.new(name: "tank/data", hold: "true")).not_to be_valid
+      expect(described_class.new(name: "tank/data", hold_tag: 123)).not_to be_valid
+      expect(described_class.new(name: "tank/data", hold_tag: "")).not_to be_valid
+      expect(described_class.new(name: "tank/data", hold_tag: "bad tag")).not_to be_valid
     end
   end
 
@@ -542,6 +557,8 @@ RSpec.describe ZfsMgmt::Zfs do
         "zfsmgmt:recv_state" => "off",
         "zfsmgmt:mbuffer" => "off",
         "zfsmgmt:mbuffer_size" => "256M",
+        "zfsmgmt:hold" => "on",
+        "zfsmgmt:hold_tag" => "custom_hold",
         "zfsmgmt:recv_unmount" => "true",
         "zfsmgmt:recv_force" => "on",
         "zfsmgmt:restic_backup" => "true",
@@ -566,6 +583,8 @@ RSpec.describe ZfsMgmt::Zfs do
       expect(zfs.recv_state).to eq(false)
       expect(zfs.mbuffer).to eq(false)
       expect(zfs.mbuffer_size).to eq("256M")
+      expect(zfs.hold).to eq(true)
+      expect(zfs.hold_tag).to eq("custom_hold")
       expect(zfs.recv_unmount).to eq(true)
       expect(zfs.recv_force).to eq(true)
       expect(zfs.restic_backup).to eq(true)
@@ -602,6 +621,7 @@ RSpec.describe ZfsMgmt::Zfs do
       props["zfsmgmt:overrides"] = "canmount=noauto,readonly=on"
       props["zfsmgmt:ssh_config"] = "BatchMode=no,Compression=yes"
       props["zfsmgmt:mbuffer_size"] = "512M"
+      props["zfsmgmt:hold_tag"] = "zfsmgmt"
 
       described_class.from_zfs_props("tank/app", props)
     end

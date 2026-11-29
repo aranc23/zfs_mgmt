@@ -445,6 +445,26 @@ RSpec.describe ZfsMgmt do
           described_class.start(["all", "--verbose", mode])
         end
       end
+
+      it "leaves hold unset by default and passes --hold, --no-hold, --hold-tag, and --holds without conflict" do
+        expect(ZfsMgmt).to receive(:zfs_send_all) do |opts|
+          expect(opts.key?(:hold)).to eq(false)
+          expect(opts[:hold_tag]).to be_nil
+        end
+        described_class.start(["all"])
+
+        expect(ZfsMgmt).to receive(:zfs_send_all) do |opts|
+          expect(opts[:hold]).to eq(false)
+        end
+        described_class.start(["all", "--no-hold"])
+
+        expect(ZfsMgmt).to receive(:zfs_send_all) do |opts|
+          expect(opts[:hold]).to eq(true)
+          expect(opts[:hold_tag]).to eq("rep_hold")
+          expect(opts[:holds]).to eq(true)
+        end
+        described_class.start(["all", "--hold", "--hold-tag", "rep_hold", "-h"])
+      end
     end
   end
 
@@ -876,6 +896,8 @@ RSpec.describe ZfsMgmt do
         "zfsmgmt:recv_state",
         "zfsmgmt:mbuffer",
         "zfsmgmt:mbuffer_size",
+        "zfsmgmt:hold",
+        "zfsmgmt:hold_tag",
         "zfsmgmt:excludes",
         "zfsmgmt:overrides",
         "zfsmgmt:ssh_config"
@@ -2745,7 +2767,7 @@ RSpec.describe ZfsMgmt do
     it "does not expose --source or --remote CLI options on recv all" do
       opts = described_class.commands["all"].options.keys.map(&:to_s)
       expect(opts).not_to include("source", "remote")
-      expect(opts).to include("verbose", "mbuffer", "mbuffer_size", "discard_first", "recv_state", "exclude", "option")
+      expect(opts).to include("verbose", "mbuffer", "mbuffer_size", "hold", "hold_tag", "discard_first", "recv_state", "exclude", "option")
     end
 
     it "dispatches `recv all` to ZfsMgmt.zfs_recv_all with shared transfer flags" do
@@ -2756,9 +2778,11 @@ RSpec.describe ZfsMgmt do
         expect(opts[:filter]).to eq("^backup/")
         expect(opts[:mbuffer]).to eq(false)
         expect(opts[:verbose]).to eq("mbuffer_send")
+        expect(opts[:hold]).to eq(true)
+        expect(opts[:hold_tag]).to eq("pull_hold")
       end
 
-      described_class.start(["all", "--filter", "^backup/", "--no-mbuffer", "--verbose", "mbuffer_send"])
+      described_class.start(["all", "--filter", "^backup/", "--no-mbuffer", "--verbose", "mbuffer_send", "--hold", "--hold-tag", "pull_hold"])
     end
 
     it "dispatches `recv state` subcommands to the shared state DB helpers" do
@@ -3025,6 +3049,368 @@ RSpec.describe ZfsMgmt do
 
       expect(ZfsMgmt).to receive(:system_com).with(["zfs", "release", "mytag", "tank/fs@s1"]) { system("true") }
       ZfsMgmt.zfs_release("mytag", "tank/fs@s1")
+    end
+
+    it "supports recursive (-r) and SSH command_prefix on zfs_holds, zfs_hold, and zfs_release" do
+      ssh_prefix = ["ssh", "-o", "BatchMode=yes", "drhost"]
+
+      expect(ZfsMgmt).to receive(:`).with("ssh -o BatchMode=yes drhost 'zfs holds -H -r tank/fs@s1'")
+        .and_return("tank/fs@s1\tzfsmgmt\tWed Nov 18 12:00 2026\ntank/fs/child@s1\tzfsmgmt\tWed Nov 18 12:00 2026\n")
+      system("true")
+      expect(ZfsMgmt.zfs_holds("tank/fs@s1", recursive: true, command_prefix: ssh_prefix)).to eq(["zfsmgmt"])
+
+      expect(ZfsMgmt).to receive(:system_com).with([*ssh_prefix, "'zfs hold -r zfsmgmt tank/fs@s1'"]) { system("true") }
+      ZfsMgmt.zfs_hold("zfsmgmt", "tank/fs@s1", recursive: true, command_prefix: ssh_prefix)
+
+      expect(ZfsMgmt).to receive(:system_com).with([*ssh_prefix, "'zfs release -r zfsmgmt tank/fs@s1'"]) { system("true") }
+      ZfsMgmt.zfs_release("zfsmgmt", "tank/fs@s1", recursive: true, command_prefix: ssh_prefix)
+    end
+  end
+
+  describe "automatic snapshot hold precedence and lifecycle" do
+    let(:zfs) { "tank/sub/fs" }
+    let(:snaps) do
+      {
+        "tank/sub/fs@snap1" => { "creation" => 1000, "userrefs" => 0 },
+        "tank/sub/fs@snap2" => { "creation" => 2000, "userrefs" => 0 }
+      }
+    end
+
+    around do |example|
+      Dir.mktmpdir do |tmpdir|
+        ZfsMgmt.global_options = {
+          state_db: File.join(tmpdir, "send_state.pstore"),
+          zfs_binary: "zfs",
+          mbuffer_binary: "mbuffer"
+        }
+        ZfsMgmt.config = nil
+        example.run
+      ensure
+        ZfsMgmt.config = nil
+      end
+    end
+
+    it "respects hold and hold_tag precedence across CLI, per-zfs config, top-level config, ZFS props, and defaults" do
+      expect(ZfsMgmt.hold_enabled?({}, {})).to eq(false)
+      expect(ZfsMgmt.resolve_hold_tag({}, {})).to eq("zfsmgmt")
+      expect(ZfsMgmt.hold_enabled?({}, { "zfsmgmt:hold" => "on" })).to eq(true)
+      expect(ZfsMgmt.resolve_hold_tag({}, { "zfsmgmt:hold_tag" => "prop_tag" })).to eq("prop_tag")
+
+      ZfsMgmt.config = ZfsMgmt::Config.from_hash(
+        "hold" => false,
+        "hold_tag" => "top_tag",
+        "zfs" => {
+          "tank/enabled" => { "hold" => true, "hold_tag" => "ds_tag" },
+          "tank/toponly" => {}
+        }
+      )
+
+      top_only = ZfsMgmt.build_zfs_from_props("tank/toponly", { "zfsmgmt:hold" => "true", "zfsmgmt:hold_tag" => "prop_tag" })
+      expect(ZfsMgmt.hold_enabled?({}, top_only)).to eq(false)
+      expect(ZfsMgmt.resolve_hold_tag({}, top_only)).to eq("top_tag")
+
+      ds_on = ZfsMgmt.build_zfs_from_props("tank/enabled", { "zfsmgmt:hold" => "false", "zfsmgmt:hold_tag" => "prop_tag" })
+      expect(ZfsMgmt.hold_enabled?({}, ds_on)).to eq(true)
+      expect(ZfsMgmt.resolve_hold_tag({}, ds_on)).to eq("ds_tag")
+
+      cli_opts = Thor::CoreExt::HashWithIndifferentAccess.new(hold: false, hold_tag: "cli_tag")
+      expect(ZfsMgmt.hold_enabled?(cli_opts, ds_on)).to eq(false)
+      expect(ZfsMgmt.resolve_hold_tag(cli_opts, ds_on)).to eq("cli_tag")
+    end
+
+    it "places hold before initial send, holds received snapshot on success, and handles initial + incremental fallthrough" do
+      props = {
+        "zfsmgmt:destination" => "drhost:backup/dest",
+        "zfsmgmt:destination@source" => "local",
+        "zfsmgmt:hold" => "true",
+        "zfsmgmt:hold_tag" => "rep_tag"
+      }
+      dest = "backup/dest/fs"
+      ssh = ["ssh", "-o", "BatchMode=yes", "drhost"]
+      status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
+
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: ssh)
+        .and_raise(ZfsMgmt::ZfsDatasetNotFoundError.new("missing"))
+
+      # Initial send (snap1)
+      expect(ZfsMgmt).to receive(:zfs_hold).with("rep_tag", "#{zfs}@snap1", recursive: false, command_prefix: []).ordered
+      expect(ZfsMgmt).to receive(:system_com).with([
+        "zfs", "send", "\"#{zfs}@snap1\"", "|",
+        "mbuffer", "-q", "|",
+        *ssh,
+        "'mbuffer -q | zfs recv -s \"#{dest}\"'"
+      ]).ordered.and_return(status_ok)
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap1", recursive: false, command_prefix: ssh).ordered.and_return([])
+      expect(ZfsMgmt).to receive(:zfs_hold).with("rep_tag", "#{dest}@snap1", recursive: false, command_prefix: ssh).ordered
+
+      # Incremental fallthrough (snap1 -> snap2)
+      expect(ZfsMgmt).to receive(:zfsget).with(
+        zfs: dest, types: ["snapshot"], command_prefix: ssh, properties: ["creation", "userrefs"]
+      ).ordered.and_return({
+        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 1 }
+      })
+      expect(ZfsMgmt).to receive(:zfs_hold).with("rep_tag", "#{zfs}@snap2", recursive: false, command_prefix: []).ordered
+      expect(ZfsMgmt).to receive(:system_com).with([
+        "zfs", "send", "-i", '"@snap1"', "\"#{zfs}@snap2\"", "|",
+        "mbuffer", "-q", "|",
+        *ssh,
+        "'mbuffer -q | zfs recv -s \"#{dest}\"'"
+      ]).ordered.and_return(status_ok)
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap2", recursive: false, command_prefix: ssh).ordered.and_return([])
+      expect(ZfsMgmt).to receive(:zfs_hold).with("rep_tag", "#{dest}@snap2", recursive: false, command_prefix: ssh).ordered
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{zfs}@snap1", recursive: false, command_prefix: []).ordered.and_return(["rep_tag"])
+      expect(ZfsMgmt).to receive(:zfs_release).with("rep_tag", "#{zfs}@snap1", recursive: false, command_prefix: []).ordered
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap1", recursive: false, command_prefix: ssh).ordered.and_return(["rep_tag"])
+      expect(ZfsMgmt).to receive(:zfs_release).with("rep_tag", "#{dest}@snap1", recursive: false, command_prefix: ssh).ordered
+
+      ZfsMgmt.zfs_send({}, zfs, props, snaps)
+    end
+
+    it "aborts transfer if placing initial send hold fails" do
+      props = {
+        "zfsmgmt:destination" => "backup/dest",
+        "zfsmgmt:destination@source" => "local",
+        "zfsmgmt:hold" => "true"
+      }
+      dest = "backup/dest/fs"
+      single_snap = { "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 0 } }
+
+      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: [])
+        .and_raise(ZfsMgmt::ZfsDatasetNotFoundError.new("missing"))
+
+      expect(ZfsMgmt).to receive(:zfs_hold).with("zfsmgmt", "#{zfs}@snap1", recursive: false, command_prefix: [])
+        .and_raise("hold failed")
+      expect($logger).to receive(:error).with(/unable to ensure hold zfsmgmt on #{zfs}@snap1/)
+      expect(ZfsMgmt).not_to receive(:system_com)
+      ZfsMgmt.zfs_send({}, zfs, props, single_snap)
+    end
+
+    it "releases newly placed hold if initial send fails" do
+      props = {
+        "zfsmgmt:destination" => "backup/dest",
+        "zfsmgmt:destination@source" => "local",
+        "zfsmgmt:hold" => "true"
+      }
+      dest = "backup/dest/fs"
+      single_snap = { "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 0 } }
+
+      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: [])
+        .and_raise(ZfsMgmt::ZfsDatasetNotFoundError.new("missing"))
+
+      status_fail = instance_double(Process::Status, success?: false, exitstatus: 1)
+      expect(ZfsMgmt).to receive(:zfs_hold).with("zfsmgmt", "#{zfs}@snap1", recursive: false, command_prefix: []).ordered
+      expect(ZfsMgmt).to receive(:system_com).ordered.and_return(status_fail)
+      expect(ZfsMgmt).to receive(:zfs_release).with("zfsmgmt", "#{zfs}@snap1", recursive: false, command_prefix: []).ordered
+      ZfsMgmt.zfs_send({}, zfs, props, single_snap)
+    end
+
+    it "releases previous and stale holds matching hold_tag on both sides while keeping unrelated holds" do
+      props = {
+        "zfsmgmt:destination" => "drhost:backup/dest",
+        "zfsmgmt:destination@source" => "local",
+        "zfsmgmt:hold" => "true"
+      }
+      dest = "backup/dest/fs"
+      ssh = ["ssh", "-o", "BatchMode=yes", "drhost"]
+      send_snaps_with_stale = {
+        "#{zfs}@snap0" => { "creation" => 500,  "userrefs" => 2 }, # stale hold + unrelated hold
+        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 1 }, # previous common snap
+        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }  # new snap
+      }
+      recv_snaps_with_stale = {
+        "#{dest}@snap0" => { "creation" => 500,  "userrefs" => 1 }, # unrelated hold only
+        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 1 }  # previous common snap
+      }
+      status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
+
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: ssh).and_return({ dest => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(
+        zfs: dest, types: ["snapshot"], command_prefix: ssh, properties: ["creation", "userrefs"]
+      ).and_return(recv_snaps_with_stale)
+
+      expect(ZfsMgmt).to receive(:zfs_hold).with("zfsmgmt", "#{zfs}@snap2", recursive: false, command_prefix: []).ordered
+      expect(ZfsMgmt).to receive(:system_com).ordered.and_return(status_ok)
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap2", recursive: false, command_prefix: ssh).ordered.and_return([])
+      expect(ZfsMgmt).to receive(:zfs_hold).with("zfsmgmt", "#{dest}@snap2", recursive: false, command_prefix: ssh).ordered
+
+      # Stale release on sending side
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{zfs}@snap0", recursive: false, command_prefix: []).and_return(["zfsmgmt", "keep_manual"])
+      expect(ZfsMgmt).to receive(:zfs_release).with("zfsmgmt", "#{zfs}@snap0", recursive: false, command_prefix: [])
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{zfs}@snap1", recursive: false, command_prefix: []).and_return(["zfsmgmt"])
+      expect(ZfsMgmt).to receive(:zfs_release).with("zfsmgmt", "#{zfs}@snap1", recursive: false, command_prefix: [])
+
+      # Stale release on receiving side (snap0 lacks zfsmgmt hold so not released)
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap0", recursive: false, command_prefix: ssh).and_return(["keep_manual"])
+      expect(ZfsMgmt).not_to receive(:zfs_release).with("zfsmgmt", "#{dest}@snap0", anything)
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap1", recursive: false, command_prefix: ssh).and_return(["zfsmgmt"])
+      expect(ZfsMgmt).to receive(:zfs_release).with("zfsmgmt", "#{dest}@snap1", recursive: false, command_prefix: ssh)
+
+      ZfsMgmt.zfs_send({}, zfs, props, send_snaps_with_stale)
+    end
+
+    it "uses -r on holds when replicating, skips duplicate hold with send_holds, and works during remote zfs_recv" do
+      props = {
+        "zfsmgmt:source" => "srchost:tank/sub",
+        "zfsmgmt:source@source" => "local",
+        "zfsmgmt:send_replicate" => "true",
+        "zfsmgmt:send_replicate@source" => "local",
+        "zfsmgmt:send_holds" => "true",
+        "zfsmgmt:hold" => "true"
+      }
+      local_ds = "backup/sub/fs"
+      src_path = "tank/sub/fs"
+      ssh = ["ssh", "-o", "BatchMode=yes", "srchost"]
+      src_snaps = {
+        "#{src_path}@snap1" => { "creation" => 1000, "userrefs" => 1 },
+        "#{src_path}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+      }
+      status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
+
+      expect(ZfsMgmt).to receive(:zfsget).with(
+        zfs: src_path, types: ["snapshot"], command_prefix: ssh, properties: ["creation", "userrefs"]
+      ).and_return(src_snaps)
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: []).and_return({ local_ds => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(
+        zfs: local_ds, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
+      ).and_return({
+        "#{local_ds}@snap1" => { "creation" => 1000, "userrefs" => 1 }
+      })
+
+      expect(ZfsMgmt).to receive(:zfs_hold).with("zfsmgmt", "#{src_path}@snap2", recursive: true, command_prefix: ssh).ordered
+      expect(ZfsMgmt).to receive(:system_com).ordered.and_return(status_ok)
+      # send -h already transferred the hold onto local_ds@snap2, so no duplicate zfs_hold
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{local_ds}@snap2", recursive: true, command_prefix: []).ordered.and_return(["zfsmgmt"])
+      expect(ZfsMgmt).not_to receive(:zfs_hold).with("zfsmgmt", "#{local_ds}@snap2", anything)
+
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{src_path}@snap1", recursive: true, command_prefix: ssh).and_return(["zfsmgmt"])
+      expect(ZfsMgmt).to receive(:zfs_release).with("zfsmgmt", "#{src_path}@snap1", recursive: true, command_prefix: ssh)
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{local_ds}@snap1", recursive: true, command_prefix: []).and_return(["zfsmgmt"])
+      expect(ZfsMgmt).to receive(:zfs_release).with("zfsmgmt", "#{local_ds}@snap1", recursive: true, command_prefix: [])
+
+      ZfsMgmt.zfs_recv({}, local_ds, props)
+    end
+
+    it "keeps previous holds if incremental send fails and respects pre-existing holds across multi-destination" do
+      dest1 = "backup1/fs"
+      dest2 = "backup2/fs"
+      props = {
+        "zfsmgmt:destination" => "backup1,backup2",
+        "zfsmgmt:destination@source" => "local",
+        "zfsmgmt:hold" => "true"
+      }
+      multi_snaps = {
+        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 1 },
+        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+      }
+      status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
+      status_fail = instance_double(Process::Status, success?: false, exitstatus: 1)
+
+      # Dest 1 succeeds
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest1, command_prefix: []).and_return({ dest1 => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(
+        zfs: dest1, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
+      ).and_return({ "#{dest1}@snap1" => { "creation" => 1000, "userrefs" => 1 } })
+      expect(ZfsMgmt).to receive(:zfs_hold).with("zfsmgmt", "#{zfs}@snap2", recursive: false, command_prefix: []).once
+      expect(ZfsMgmt).to receive(:system_com).with(array_including('"backup1/fs"')).and_return(status_ok)
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest1}@snap2", recursive: false, command_prefix: []).and_return([])
+      expect(ZfsMgmt).to receive(:zfs_hold).with("zfsmgmt", "#{dest1}@snap2", recursive: false, command_prefix: [])
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{zfs}@snap1", recursive: false, command_prefix: []).and_return(["zfsmgmt"])
+      expect(ZfsMgmt).to receive(:zfs_release).with("zfsmgmt", "#{zfs}@snap1", recursive: false, command_prefix: [])
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest1}@snap1", recursive: false, command_prefix: []).and_return(["zfsmgmt"])
+      expect(ZfsMgmt).to receive(:zfs_release).with("zfsmgmt", "#{dest1}@snap1", recursive: false, command_prefix: [])
+
+      # Dest 2 sees snap2 already held by Dest 1, fails transfer, and does NOT release snap2
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest2, command_prefix: []).and_return({ dest2 => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(
+        zfs: dest2, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
+      ).and_return({ "#{dest2}@snap1" => { "creation" => 1000, "userrefs" => 1 } })
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{zfs}@snap2", recursive: false, command_prefix: []).and_return(["zfsmgmt"])
+      expect(ZfsMgmt).to receive(:system_com).with(array_including('"backup2/fs"')).and_return(status_fail)
+      expect(ZfsMgmt).not_to receive(:zfs_release).with("zfsmgmt", "#{zfs}@snap2", anything)
+
+      ZfsMgmt.zfs_send({}, zfs, props, multi_snaps)
+    end
+
+    it "does not release previous holds if placing receiving snapshot hold fails after transfer" do
+      status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
+      single_props = {
+        "zfsmgmt:destination" => "backup3",
+        "zfsmgmt:destination@source" => "local",
+        "zfsmgmt:hold" => "true"
+      }
+      single_snaps = {
+        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 1 },
+        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+      }
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: "backup3/fs", command_prefix: []).and_return({ "backup3/fs" => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(
+        zfs: "backup3/fs", types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
+      ).and_return({ "backup3/fs@snap1" => { "creation" => 1000, "userrefs" => 1 } })
+      expect(ZfsMgmt).to receive(:zfs_hold).with("zfsmgmt", "#{zfs}@snap2", recursive: false, command_prefix: [])
+      expect(ZfsMgmt).to receive(:system_com).and_return(status_ok)
+      expect(ZfsMgmt).to receive(:zfs_holds).with("backup3/fs@snap2", recursive: false, command_prefix: []).and_return([])
+      expect(ZfsMgmt).to receive(:zfs_hold).with("zfsmgmt", "backup3/fs@snap2", recursive: false, command_prefix: []).and_raise("recv hold failed")
+      expect($logger).to receive(:error).with(/unable to ensure hold zfsmgmt on backup3\/fs@snap2/)
+      expect(ZfsMgmt).not_to receive(:zfs_release)
+
+      ZfsMgmt.zfs_send({}, zfs, single_props, single_snaps)
+    end
+
+    it "skips all hold commands during --noop" do
+      props = {
+        "zfsmgmt:destination" => "backup/dest",
+        "zfsmgmt:destination@source" => "local",
+        "zfsmgmt:hold" => "true"
+      }
+      dest = "backup/dest/fs"
+      synced_send_snaps = {
+        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 1 },
+        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+      }
+      synced_recv_snaps = {
+        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 1 },
+        "#{dest}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+      }
+
+      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: []).and_return({ dest => {} })
+      allow(ZfsMgmt).to receive(:zfsget).with(
+        zfs: dest, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
+      ).and_return(synced_recv_snaps)
+
+      expect(ZfsMgmt).not_to receive(:zfs_holds)
+      expect(ZfsMgmt).not_to receive(:zfs_hold)
+      expect(ZfsMgmt).not_to receive(:zfs_release)
+      ZfsMgmt.zfs_send(Thor::CoreExt::HashWithIndifferentAccess.new(noop: true), zfs, props, synced_send_snaps)
+    end
+
+    it "reconciles holds and cleans up stale holds when already in sync" do
+      props = {
+        "zfsmgmt:destination" => "backup/dest",
+        "zfsmgmt:destination@source" => "local",
+        "zfsmgmt:hold" => "true"
+      }
+      dest = "backup/dest/fs"
+      synced_send_snaps = {
+        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 1 },
+        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+      }
+      synced_recv_snaps = {
+        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 1 },
+        "#{dest}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+      }
+
+      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: []).and_return({ dest => {} })
+      allow(ZfsMgmt).to receive(:zfsget).with(
+        zfs: dest, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
+      ).and_return(synced_recv_snaps)
+
+      expect(ZfsMgmt).to receive(:zfs_hold).with("zfsmgmt", "#{zfs}@snap2", recursive: false, command_prefix: [])
+      expect(ZfsMgmt).to receive(:zfs_hold).with("zfsmgmt", "#{dest}@snap2", recursive: false, command_prefix: [])
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{zfs}@snap1", recursive: false, command_prefix: []).and_return(["zfsmgmt"])
+      expect(ZfsMgmt).to receive(:zfs_release).with("zfsmgmt", "#{zfs}@snap1", recursive: false, command_prefix: [])
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap1", recursive: false, command_prefix: []).and_return(["zfsmgmt"])
+      expect(ZfsMgmt).to receive(:zfs_release).with("zfsmgmt", "#{dest}@snap1", recursive: false, command_prefix: [])
+      ZfsMgmt.zfs_send({}, zfs, props, synced_send_snaps)
     end
   end
 

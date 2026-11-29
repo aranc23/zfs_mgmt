@@ -33,6 +33,10 @@
 mbuffer = true
 # Buffer size passed to mbuffer -m option (e.g. "512M", "1G").
 mbuffer_size = "512M"
+# Automatically manage ZFS snapshot holds during send/recv (defaults to false).
+hold = false
+# Hold tag name used when automatic snapshot hold management is enabled (defaults to "zfsmgmt").
+hold_tag = "zfsmgmt"
 
 # Properties to exclude on zfs recv (-x <property>).
 # Note: volume-unsupported properties (canmount, mountpoint, quota) are
@@ -100,6 +104,8 @@ recv_unmount = true             # -u
 recv_discard_first = false      # -d (uses base destination as target)
 recv_force = false              # -F
 mbuffer_size = "1G"             # override top-level mbuffer_size for this dataset
+hold = true                     # automatically place/release holds on replicated snapshots
+hold_tag = "backup_hold"        # override default/top-level hold tag for this dataset
 excludes = ["quota"]            # merged with top-level excludes and zfsmgmt:excludes
 
 # Per-dataset zfs recv property overrides (merged with top-level [overrides] and zfsmgmt:overrides)
