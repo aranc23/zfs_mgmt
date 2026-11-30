@@ -685,6 +685,34 @@ RSpec.describe ZfsMgmt::Config do
         expect(grandchild.hold_tag).to eq("child_hold")
       end
     end
+
+    it "rejects hold and send_holds enabled together directly, via dataset inheritance, or via top-level hold" do
+      same_ds = described_class.from_hash("zfs" => { "pool/ds" => { "hold" => true, "send_holds" => true } })
+      expect(same_ds).not_to be_valid
+      expect(same_ds.errors[:zfs].join).to include("pool/ds:")
+
+      inherited_ds = described_class.from_hash(
+        "zfs" => {
+          "pool" => { "hold" => true },
+          "pool/ds" => { "send_holds" => true }
+        }
+      )
+      expect(inherited_ds).not_to be_valid
+      expect(inherited_ds.errors[:zfs].join).to include("pool/ds: hold and send_holds cannot both be enabled")
+
+      top_conflict = described_class.from_hash(
+        "hold" => true,
+        "zfs" => { "pool/ds" => { "send_holds" => true } }
+      )
+      expect(top_conflict).not_to be_valid
+      expect(top_conflict.errors[:zfs].join).to include("pool/ds: hold and send_holds cannot both be enabled")
+
+      top_opt_out = described_class.from_hash(
+        "hold" => true,
+        "zfs" => { "pool/ds" => { "hold" => false, "send_holds" => true } }
+      )
+      expect(top_opt_out).to be_valid
+    end
   end
 
   describe "examples/config.toml" do

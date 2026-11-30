@@ -183,6 +183,7 @@ module ZfsMgmt
     validate :validate_mbuffer_size
     validate :validate_hold
     validate :validate_hold_tag
+    validate :validate_hold_mutual_exclusion
 
     def initialize(attributes = {})
       attrs = attributes.transform_keys(&:to_sym)
@@ -639,6 +640,12 @@ module ZfsMgmt
       unless hold_tag.is_a?(String) && !hold_tag.empty? && !hold_tag.match?(/\s/)
         errors.add(:hold_tag, 'must be a non-empty string without whitespace')
       end
+    end
+
+    def validate_hold_mutual_exclusion
+      return unless hold == true && send_holds == true
+
+      errors.add(:hold, 'cannot be enabled together with send_holds')
     end
 
     def validate_string_hash(attr, value, expected_desc)

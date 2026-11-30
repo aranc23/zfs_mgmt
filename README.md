@@ -394,7 +394,7 @@ The following boolean options (`true`/`on`, or `false`/`off` in ZFS user propert
 | `zfsmgmt:send_backup` | `send_backup` | `zfs send -b` | `false` | Send received property values |
 | `zfsmgmt:send_compressed` | `send_compressed` | `zfs send -c` | `false` | Send compressed blocks |
 | `zfsmgmt:send_embed` | `send_embed` | `zfs send -e` | `false` | Send embedded data |
-| `zfsmgmt:send_holds` | `send_holds` | `zfs send -h` | `false` | Send snapshot holds |
+| `zfsmgmt:send_holds` | `send_holds` | `zfs send -h` | `false` | Send snapshot holds (mutually exclusive with `hold`) |
 | `zfsmgmt:send_large_block` | `send_large_block` | `zfs send -L` | `false` | Allow large blocks |
 | `zfsmgmt:send_props` | `send_props` | `zfs send -p` | `false` | Send properties |
 | `zfsmgmt:send_raw` | `send_raw` | `zfs send -w` | `false` | Send raw encrypted stream |
@@ -452,13 +452,13 @@ replicated common snapshot:
 - On transfer success, places the hold on the newly received snapshot on the
   receiving side and releases previous/stale holds matching the current leg's
   tag on both sending and receiving sides (leaving other legs' holds and
-  unrelated holds untouched). When `send_holds` (`zfs send -h`) is active
-  without `recv_drop_holds` (`zfs recv -h`), any foreign `<hold_tag>:send:*`
-  or `<hold_tag>:recv:*` holds leaked onto newly received snapshots are also
-  released automatically.
+  unrelated holds untouched).
 - When source and destination are already in sync, ensures the latest common
   snapshot is held on both sides and cleans up any stale holds matching the
   current leg's tag.
+- Mutually exclusive with `send_holds` (`zfs send -h` / `--holds` / `-h`):
+  enabling both `hold` and `send_holds` is rejected during config validation
+  and skipped with an error at transfer time.
 
 Configurable at top-level config (`hold`), per-dataset config
 (`[zfs."<dataset>"]`), ZFS user property (`zfsmgmt:hold`), and CLI

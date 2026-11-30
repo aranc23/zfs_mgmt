@@ -39,6 +39,7 @@ module ZfsMgmt
     end
 
     validate :validate_with_json_schemer
+    validate :validate_hold_mutual_exclusion
 
     def initialize(attributes = {})
       @raw_zfs = {}
@@ -290,6 +291,14 @@ module ZfsMgmt
             'default' => false
           }
         end
+
+        zfs_schema['not'] = {
+          'properties' => {
+            'hold' => { 'const' => true },
+            'send_holds' => { 'const' => true }
+          },
+          'required' => %w[hold send_holds]
+        }
       end
 
       schema
@@ -381,6 +390,26 @@ module ZfsMgmt
           errors.add(top_key.to_sym, message)
         else
           errors.add(:base, message)
+        end
+      end
+    end
+
+    def validate_hold_mutual_exclusion
+      return unless zfs.is_a?(Hash)
+
+      zfs.each do |ds_name, model|
+        next unless model.is_a?(ZfsMgmt::Zfs)
+
+        cfg_props = zfs_props_for(ds_name)
+        effective_hold = if cfg_props.key?('zfsmgmt:hold')
+                           ZfsMgmt.prop_on?(cfg_props['zfsmgmt:hold'])
+                         elsif !hold.nil?
+                           hold == true
+                         else
+                           model.hold == true
+                         end
+        if effective_hold && model.send_holds == true
+          errors.add(:zfs, "#{ds_name}: hold and send_holds cannot both be enabled")
         end
       end
     end

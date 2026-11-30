@@ -177,6 +177,15 @@ RSpec.describe ZfsMgmt::Zfs do
       expect(described_class.new(name: "tank/data", hold_tag: "")).not_to be_valid
       expect(described_class.new(name: "tank/data", hold_tag: "bad tag")).not_to be_valid
     end
+
+    it "rejects enabling hold and send_holds together" do
+      conflict = described_class.new(name: "tank/data", hold: true, send_holds: true)
+      expect(conflict).not_to be_valid
+      expect(conflict.errors[:hold]).to include("cannot be enabled together with send_holds")
+
+      expect(described_class.new(name: "tank/data", hold: true, send_holds: false)).to be_valid
+      expect(described_class.new(name: "tank/data", hold: false, send_holds: true)).to be_valid
+    end
   end
 
   describe ".from_zfs_props" do

@@ -307,7 +307,21 @@
             "description": "Target restic repository for backups"
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "not": {
+          "properties": {
+            "hold": {
+              "const": true
+            },
+            "send_holds": {
+              "const": true
+            }
+          },
+          "required": [
+            "hold",
+            "send_holds"
+          ]
+        }
       }
     }
   },

@@ -90,7 +90,7 @@ send_intermediary = true        # -I
 send_backup = false             # -b
 send_compressed = true          # -c
 send_embed = false              # -e
-send_holds = true               # -h
+send_holds = false              # -h (mutually exclusive with hold = true)
 send_large_block = false        # -L
 send_props = true               # -p
 send_raw = true                 # -w

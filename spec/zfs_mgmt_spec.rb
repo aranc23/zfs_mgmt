@@ -3280,13 +3280,12 @@ RSpec.describe ZfsMgmt do
       ZfsMgmt.zfs_send({}, zfs, props, send_snaps_with_stale)
     end
 
-    it "uses -r on holds when replicating, skips duplicate hold with send_holds, and isolates relay recv holds from downstream send holds" do
+    it "uses -r on holds when replicating and isolates relay recv holds from downstream send holds" do
       props = {
         "zfsmgmt:source" => "srchost:tank/sub",
         "zfsmgmt:source@source" => "local",
         "zfsmgmt:send_replicate" => "true",
         "zfsmgmt:send_replicate@source" => "local",
-        "zfsmgmt:send_holds" => "true",
         "zfsmgmt:hold" => "true"
       }
       local_ds = "backup/sub/fs"
@@ -3312,12 +3311,8 @@ RSpec.describe ZfsMgmt do
 
       expect(ZfsMgmt).to receive(:zfs_hold).with(recv_tag, "#{src_path}@snap2", recursive: true, command_prefix: ssh).ordered
       expect(ZfsMgmt).to receive(:system_com).ordered.and_return(status_ok)
-      # send -h already transferred the hold onto local_ds@snap2, plus a leaked foreign send hold
-      expect(ZfsMgmt).to receive(:zfs_holds).with("#{local_ds}@snap2", recursive: true, command_prefix: []).ordered
-        .and_return([recv_tag, "zfsmgmt:send:otherhost:pool/ds", "keep_manual"])
-      expect(ZfsMgmt).not_to receive(:zfs_hold).with(recv_tag, "#{local_ds}@snap2", anything)
-      expect(ZfsMgmt).to receive(:zfs_release).with("zfsmgmt:send:otherhost:pool/ds", "#{local_ds}@snap2", recursive: true, command_prefix: [])
-      expect(ZfsMgmt).not_to receive(:zfs_release).with("keep_manual", anything, anything)
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{local_ds}@snap2", recursive: true, command_prefix: []).ordered.and_return([])
+      expect(ZfsMgmt).to receive(:zfs_hold).with(recv_tag, "#{local_ds}@snap2", recursive: true, command_prefix: []).ordered
 
       expect(ZfsMgmt).to receive(:zfs_holds).with("#{src_path}@snap1", recursive: true, command_prefix: ssh).and_return([recv_tag])
       expect(ZfsMgmt).to receive(:zfs_release).with(recv_tag, "#{src_path}@snap1", recursive: true, command_prefix: ssh)
@@ -3375,75 +3370,82 @@ RSpec.describe ZfsMgmt do
       ZfsMgmt.zfs_send({}, zfs, props, multi_snaps)
     end
 
-    it "strips leaked foreign holds on intermediary snapshots during -I send with send_holds, and respects recv_drop_holds" do
+    it "logs an error and skips zfs_send when both hold and send_holds are enabled" do
       props = {
-        "zfsmgmt:destination" => "drhost:backup/dest",
+        "zfsmgmt:destination" => "backup/dest",
         "zfsmgmt:destination@source" => "local",
         "zfsmgmt:hold" => "true",
-        "zfsmgmt:send_holds" => "true",
-        "zfsmgmt:send_intermediary" => "true"
+        "zfsmgmt:send_holds" => "true"
+      }
+      expect($logger).to receive(:error).with("#{zfs}: hold and send_holds cannot both be enabled, skipping")
+      expect(ZfsMgmt).not_to receive(:zfsget)
+      expect(ZfsMgmt).not_to receive(:zfs_hold)
+      expect(ZfsMgmt).not_to receive(:system_com)
+      ZfsMgmt.zfs_send({}, zfs, props, snaps)
+    end
+
+    it "logs an error and skips zfs_recv when CLI --hold conflicts with property send_holds" do
+      recv_props = {
+        "zfsmgmt:source" => "tank/sub",
+        "zfsmgmt:source@source" => "local",
+        "zfsmgmt:send_holds" => "true"
+      }
+      expect(ZfsMgmt).to receive(:zfsget).with(
+        zfs: "tank/sub/fs", types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
+      ).and_return(snaps)
+      expect($logger).to receive(:error).with("tank/sub/fs: hold and send_holds cannot both be enabled, skipping")
+      expect(ZfsMgmt).not_to receive(:zfs_hold)
+      expect(ZfsMgmt).not_to receive(:system_com)
+      ZfsMgmt.zfs_recv(Thor::CoreExt::HashWithIndifferentAccess.new(hold: true), "backup/sub/fs", recv_props)
+    end
+
+    it "proceeds when CLI --no-holds or --no-hold resolves a property conflict" do
+      props = {
+        "zfsmgmt:destination" => "backup/dest",
+        "zfsmgmt:destination@source" => "local",
+        "zfsmgmt:hold" => "true",
+        "zfsmgmt:send_holds" => "true"
       }
       dest = "backup/dest/fs"
-      tag = "zfsmgmt:send:drhost:backup/dest/fs"
-      leaked_recv = "zfsmgmt:recv:srchost:tank/sub/fs"
-      leaked_other = "zfsmgmt:send:otherhost:offsite/fs"
-      ssh = ["ssh", "-o", "BatchMode=yes", "drhost"]
-      intermediary_snaps = {
-        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 1 },
-        "#{zfs}@snap2" => { "creation" => 1500, "userrefs" => 1 },
-        "#{zfs}@snap3" => { "creation" => 2000, "userrefs" => 0 }
-      }
+      tag = "zfsmgmt:send:local:backup/dest/fs"
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
 
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: ssh).and_return({ dest => {} })
-      expect(ZfsMgmt).to receive(:zfsget).with(
-        zfs: dest, types: ["snapshot"], command_prefix: ssh, properties: ["creation", "userrefs"]
+      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: []).and_return({ dest => {} })
+      allow(ZfsMgmt).to receive(:zfsget).with(
+        zfs: dest, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
       ).and_return({ "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 1 } })
 
-      expect(ZfsMgmt).to receive(:zfs_hold).with(tag, "#{zfs}@snap3", recursive: false, command_prefix: []).ordered
-      expect(ZfsMgmt).to receive(:system_com).ordered.and_return(status_ok)
-
-      # Target recv snapshot had leaked holds alongside current leg hold
-      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap3", recursive: false, command_prefix: ssh).ordered
-        .and_return([tag, leaked_recv, "keep_manual"])
-      expect(ZfsMgmt).to receive(:zfs_release).with(leaked_recv, "#{dest}@snap3", recursive: false, command_prefix: ssh)
-
-      # Intermediary snap2 (with source userrefs > 0) has leaked hold stripped
-      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap2", recursive: false, command_prefix: ssh).ordered
-        .and_return([leaked_other, "keep_manual"])
-      expect(ZfsMgmt).to receive(:zfs_release).with(leaked_other, "#{dest}@snap2", recursive: false, command_prefix: ssh)
-      expect(ZfsMgmt).not_to receive(:zfs_release).with("keep_manual", anything, anything)
-
-      # Stale release on snap1
+      # --no-holds disables send_holds so hold lifecycle runs
+      expect(ZfsMgmt).to receive(:zfs_hold).with(tag, "#{zfs}@snap2", recursive: false, command_prefix: [])
+      expect(ZfsMgmt).to receive(:system_com).with([
+        "zfs", "send", "-i", '"@snap1"', "\"#{zfs}@snap2\"", "|",
+        "mbuffer", "-q", "|",
+        "zfs", "recv", "-s", "\"#{dest}\""
+      ]).and_return(status_ok)
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap2", recursive: false, command_prefix: []).and_return([])
+      expect(ZfsMgmt).to receive(:zfs_hold).with(tag, "#{dest}@snap2", recursive: false, command_prefix: [])
       expect(ZfsMgmt).to receive(:zfs_holds).with("#{zfs}@snap1", recursive: false, command_prefix: []).and_return([tag])
       expect(ZfsMgmt).to receive(:zfs_release).with(tag, "#{zfs}@snap1", recursive: false, command_prefix: [])
-      expect(ZfsMgmt).to receive(:zfs_holds).with("#{zfs}@snap2", recursive: false, command_prefix: []).and_return([leaked_other])
-      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap1", recursive: false, command_prefix: ssh).and_return([tag])
-      expect(ZfsMgmt).to receive(:zfs_release).with(tag, "#{dest}@snap1", recursive: false, command_prefix: ssh)
+      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap1", recursive: false, command_prefix: []).and_return([tag])
+      expect(ZfsMgmt).to receive(:zfs_release).with(tag, "#{dest}@snap1", recursive: false, command_prefix: [])
 
-      ZfsMgmt.zfs_send({}, zfs, props, intermediary_snaps)
-
-      # When recv_drop_holds is true, foreign hold cleanup is skipped
-      drop_props = props.merge("zfsmgmt:recv_drop_holds" => "true", "zfsmgmt:send_intermediary" => "false")
-      drop_snaps = {
+      ZfsMgmt.zfs_send(Thor::CoreExt::HashWithIndifferentAccess.new(holds: false), zfs, props, {
         "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 1 },
-        "#{zfs}@snap3" => { "creation" => 2000, "userrefs" => 0 }
-      }
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: ssh).and_return({ dest => {} })
-      expect(ZfsMgmt).to receive(:zfsget).with(
-        zfs: dest, types: ["snapshot"], command_prefix: ssh, properties: ["creation", "userrefs"]
-      ).and_return({ "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 1 } })
-      expect(ZfsMgmt).to receive(:zfs_hold).with(tag, "#{zfs}@snap3", recursive: false, command_prefix: [])
-      expect(ZfsMgmt).to receive(:system_com).and_return(status_ok)
-      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap3", recursive: false, command_prefix: ssh).and_return([leaked_recv])
-      expect(ZfsMgmt).to receive(:zfs_hold).with(tag, "#{dest}@snap3", recursive: false, command_prefix: ssh)
-      expect(ZfsMgmt).not_to receive(:zfs_release).with(leaked_recv, anything, anything)
-      expect(ZfsMgmt).to receive(:zfs_holds).with("#{zfs}@snap1", recursive: false, command_prefix: []).and_return([tag])
-      expect(ZfsMgmt).to receive(:zfs_release).with(tag, "#{zfs}@snap1", recursive: false, command_prefix: [])
-      expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest}@snap1", recursive: false, command_prefix: ssh).and_return([tag])
-      expect(ZfsMgmt).to receive(:zfs_release).with(tag, "#{dest}@snap1", recursive: false, command_prefix: ssh)
+        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+      })
 
-      ZfsMgmt.zfs_send({}, zfs, drop_props, drop_snaps)
+      # --no-hold disables hold so zfs send -h runs without managing holds
+      expect(ZfsMgmt).not_to receive(:zfs_hold)
+      expect(ZfsMgmt).to receive(:system_com).with([
+        "zfs", "send", "-h", "-i", '"@snap1"', "\"#{zfs}@snap2\"", "|",
+        "mbuffer", "-q", "|",
+        "zfs", "recv", "-s", "\"#{dest}\""
+      ]).and_return(status_ok)
+
+      ZfsMgmt.zfs_send(Thor::CoreExt::HashWithIndifferentAccess.new(hold: false), zfs, props, {
+        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 0 },
+        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+      })
     end
 
     it "does not release previous holds if placing receiving snapshot hold fails after transfer" do
@@ -3499,12 +3501,11 @@ RSpec.describe ZfsMgmt do
       ZfsMgmt.zfs_send(Thor::CoreExt::HashWithIndifferentAccess.new(noop: true), zfs, props, synced_send_snaps)
     end
 
-    it "reconciles holds and cleans up stale holds when already in sync without stripping foreign leg holds even with send_holds" do
+    it "reconciles holds and cleans up stale holds when already in sync without stripping foreign leg holds" do
       props = {
         "zfsmgmt:destination" => "backup/dest",
         "zfsmgmt:destination@source" => "local",
-        "zfsmgmt:hold" => "true",
-        "zfsmgmt:send_holds" => "true"
+        "zfsmgmt:hold" => "true"
       }
       dest = "backup/dest/fs"
       tag = "zfsmgmt:send:local:backup/dest/fs"
