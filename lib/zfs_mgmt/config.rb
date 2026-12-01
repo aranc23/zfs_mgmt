@@ -12,7 +12,7 @@ module ZfsMgmt
   class Config
     include EasyTalk::Model
 
-    TOP_LEVEL_KEYS = %w[excludes overrides ssh_config mbuffer mbuffer_size zfs].freeze
+    TOP_LEVEL_KEYS = %w[excludes overrides ssh_config mbuffer mbuffer_size hold hold_tag zfs].freeze
     JSON_SCHEMA_DRAFT = 'http://json-schema.org/draft-07/schema#'
     JSON_SCHEMA_URL = 'https://raw.githubusercontent.com/aranc23/zfs_mgmt/master/schema/config.schema.json'
 
@@ -30,11 +30,16 @@ module ZfsMgmt
                description: 'Whether to insert mbuffer between zfs send and zfs recv (defaults to true)'
       property :mbuffer_size, String, optional: true,
                description: 'Buffer size passed to mbuffer -m option (e.g. 512M, 1G)'
+      property :hold, T::Boolean, optional: true,
+               description: 'Whether to automatically manage ZFS snapshot holds during zfs send/recv (defaults to false)'
+      property :hold_tag, String, optional: true, pattern: '\A\S+\z',
+               description: 'ZFS hold tag prefix used for automatic snapshot hold management (defaults to "zfsmgmt"; scoped per transfer leg as <hold_tag>:send:<host>:<dataset> or <hold_tag>:recv:<host>:<dataset>)'
       property :zfs, T::Hash[String, ZfsMgmt::Zfs], optional: true,
                description: 'Per-dataset ZFS configuration keyed by dataset name'
     end
 
     validate :validate_with_json_schemer
+    validate :validate_hold_mutual_exclusion
 
     def initialize(attributes = {})
       @raw_zfs = {}
@@ -73,6 +78,8 @@ module ZfsMgmt
 
       super_attrs[:mbuffer] = raw_attrs['mbuffer'] if raw_attrs.key?('mbuffer')
       super_attrs[:mbuffer_size] = raw_attrs['mbuffer_size'] if raw_attrs.key?('mbuffer_size')
+      super_attrs[:hold] = raw_attrs['hold'] if raw_attrs.key?('hold')
+      super_attrs[:hold_tag] = raw_attrs['hold_tag'] if raw_attrs.key?('hold_tag')
 
       if raw_attrs.key?('zfs')
         raw_zfs_input = raw_attrs['zfs']
@@ -284,6 +291,14 @@ module ZfsMgmt
             'default' => false
           }
         end
+
+        zfs_schema['not'] = {
+          'properties' => {
+            'hold' => { 'const' => true },
+            'send_holds' => { 'const' => true }
+          },
+          'required' => %w[hold send_holds]
+        }
       end
 
       schema
@@ -375,6 +390,26 @@ module ZfsMgmt
           errors.add(top_key.to_sym, message)
         else
           errors.add(:base, message)
+        end
+      end
+    end
+
+    def validate_hold_mutual_exclusion
+      return unless zfs.is_a?(Hash)
+
+      zfs.each do |ds_name, model|
+        next unless model.is_a?(ZfsMgmt::Zfs)
+
+        cfg_props = zfs_props_for(ds_name)
+        effective_hold = if cfg_props.key?('zfsmgmt:hold')
+                           ZfsMgmt.prop_on?(cfg_props['zfsmgmt:hold'])
+                         elsif !hold.nil?
+                           hold == true
+                         else
+                           model.hold == true
+                         end
+        if effective_hold && model.send_holds == true
+          errors.add(:zfs, "#{ds_name}: hold and send_holds cannot both be enabled")
         end
       end
     end

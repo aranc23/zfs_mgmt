@@ -162,13 +162,15 @@ Precedence is: **CLI options > per-dataset config (child > parent) > top-level c
 
 ### Format
 
-At the top level, `mbuffer`, `mbuffer_size`, `excludes`, `[overrides]`, and `[ssh_config]` set default `mbuffer` buffering, `zfs recv` `-x`/`-o` options, and `ssh` `-o` options (`mbuffer` defaults to `true`, `ssh_config` defaults to `BatchMode = "yes"`). Per-dataset options are configured under `[zfs."pool/dataset"]` using single-bracket TOML tables (not double-bracket `[[zfs."pool/dataset"]]` array-of-tables syntax). Per-dataset `excludes`, `[zfs."pool/dataset".overrides]`, and `[zfs."pool/dataset".ssh_config]` are also supported using single-bracket tables. Dataset names containing `/` (or other characters not allowed in TOML bare keys) must be quoted:
+At the top level, `mbuffer`, `mbuffer_size`, `hold`, `hold_tag`, `excludes`, `[overrides]`, and `[ssh_config]` set default `mbuffer` buffering, automatic snapshot hold management, `zfs recv` `-x`/`-o` options, and `ssh` `-o` options (`mbuffer` defaults to `true`, `hold` defaults to `false`, `hold_tag` defaults to `"zfsmgmt"`, `ssh_config` defaults to `BatchMode = "yes"`). Per-dataset options are configured under `[zfs."pool/dataset"]` using single-bracket TOML tables (not double-bracket `[[zfs."pool/dataset"]]` array-of-tables syntax). Per-dataset `excludes`, `[zfs."pool/dataset".overrides]`, and `[zfs."pool/dataset".ssh_config]` are also supported using single-bracket tables. Dataset names containing `/` (or other characters not allowed in TOML bare keys) must be quoted:
 
 ```toml
 #:schema https://raw.githubusercontent.com/aranc23/zfs_mgmt/master/schema/config.schema.json
 
 mbuffer = true
 mbuffer_size = "512M"
+hold = false
+hold_tag = "zfsmgmt"
 excludes = ["mountpoint", "sharenfs"]
 
 [overrides]
@@ -187,6 +189,8 @@ snapshot = true
 send = true
 destination = "zfs_recv@backup.example.com:backup/tank"
 mbuffer_size = "1G"
+hold = true
+hold_tag = "backup_hold"
 excludes = ["quota"]
 
 [zfs."tank/data".overrides]
@@ -390,7 +394,7 @@ The following boolean options (`true`/`on`, or `false`/`off` in ZFS user propert
 | `zfsmgmt:send_backup` | `send_backup` | `zfs send -b` | `false` | Send received property values |
 | `zfsmgmt:send_compressed` | `send_compressed` | `zfs send -c` | `false` | Send compressed blocks |
 | `zfsmgmt:send_embed` | `send_embed` | `zfs send -e` | `false` | Send embedded data |
-| `zfsmgmt:send_holds` | `send_holds` | `zfs send -h` | `false` | Send snapshot holds |
+| `zfsmgmt:send_holds` | `send_holds` | `zfs send -h` | `false` | Send snapshot holds (mutually exclusive with `hold`) |
 | `zfsmgmt:send_large_block` | `send_large_block` | `zfs send -L` | `false` | Allow large blocks |
 | `zfsmgmt:send_props` | `send_props` | `zfs send -p` | `false` | Send properties |
 | `zfsmgmt:send_raw` | `send_raw` | `zfs send -w` | `false` | Send raw encrypted stream |
@@ -430,6 +434,44 @@ Buffer size string passed to `mbuffer -m` (for example `512M` or `1G`).
 Configurable at top-level config (`mbuffer_size`), per-dataset config
 (`[zfs."<dataset>"]`), ZFS user property (`zfsmgmt:mbuffer_size`), and
 CLI (`--mbuffer-size`).
+
+### zfsmgmt:hold (default: false)
+Boolean (`true`/`on`, or `false`/`off`). When enabled during
+`zfsmgr send all` or `zfsmgr recv all`, automatically manages ZFS snapshot
+holds so snapshot retention/destroy policies cannot remove the last
+replicated common snapshot:
+- Uses a transfer-leg-scoped hold tag (`<hold_tag>:send:<host>:<dataset>` or
+  `<hold_tag>:recv:<local_hostname>:<dataset>`) so relay datasets (configured
+  for both `recv` and `send`), multi-destination sends, and multiple pullers
+  never release another leg's hold prematurely.
+- Before starting a transfer (unless `--noop` / `recv_noop` is active), places
+  the hold (using `-r` when `send_replicate` / `--replicate` is active) on the
+  snapshot being sent.
+- On transfer failure, releases the newly placed hold on the sending side so
+  failed transfers do not leak holds (pre-existing holds are preserved).
+- On transfer success, places the hold on the newly received snapshot on the
+  receiving side and releases previous/stale holds matching the current leg's
+  tag on both sending and receiving sides (leaving other legs' holds and
+  unrelated holds untouched).
+- When source and destination are already in sync, ensures the latest common
+  snapshot is held on both sides and cleans up any stale holds matching the
+  current leg's tag.
+- Mutually exclusive with `send_holds` (`zfs send -h` / `--holds` / `-h`):
+  enabling both `hold` and `send_holds` is rejected during config validation
+  and skipped with an error at transfer time.
+
+Configurable at top-level config (`hold`), per-dataset config
+(`[zfs."<dataset>"]`), ZFS user property (`zfsmgmt:hold`), and CLI
+(`--hold` / `--no-hold`).
+
+### zfsmgmt:hold_tag (default: zfsmgmt)
+Non-empty hold tag prefix string (without whitespace) used by automatic snapshot
+hold management (`zfsmgmt:hold` / `--hold`). Scoped per transfer leg as
+`<hold_tag>:send:<host>:<recv_dataset>` (with `local` when sending locally) or
+`<hold_tag>:recv:<local_hostname>:<recv_dataset>` (sanitized and capped at
+200 bytes with a SHA256 suffix when necessary). Configurable at top-level config
+(`hold_tag`), per-dataset config (`[zfs."<dataset>"]`), ZFS user property
+(`zfsmgmt:hold_tag`), and CLI (`--hold-tag`).
 
 ### zfsmgmt:excludes
 Comma-separated list of ZFS properties to exclude on `zfs recv` (`-x`),

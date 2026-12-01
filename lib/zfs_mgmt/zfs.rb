@@ -61,6 +61,7 @@ module ZfsMgmt
         recv source
         recv_state
         mbuffer mbuffer_size
+        hold hold_tag
         excludes overrides ssh_config
         restic_backup restic_repository
       ] +
@@ -161,6 +162,10 @@ module ZfsMgmt
                description: 'Whether to insert mbuffer between zfs send and zfs recv'
       property :mbuffer_size, String, optional: true,
                description: 'Buffer size passed to mbuffer -m option (e.g. 512M, 1G)'
+      property :hold, T::Boolean, optional: true, default: false,
+               description: 'Whether to automatically manage ZFS snapshot holds during zfs send/recv'
+      property :hold_tag, String, optional: true, pattern: '\A\S+\z',
+               description: 'ZFS hold tag prefix used for automatic snapshot hold management (defaults to "zfsmgmt"; scoped per transfer leg as <hold_tag>:send:<host>:<dataset> or <hold_tag>:recv:<host>:<dataset>)'
 
       # Restic backup properties
       property :restic_backup, T::Boolean, optional: true, default: false,
@@ -176,6 +181,9 @@ module ZfsMgmt
     validate :validate_ssh_config
     validate :validate_mbuffer
     validate :validate_mbuffer_size
+    validate :validate_hold
+    validate :validate_hold_tag
+    validate :validate_hold_mutual_exclusion
 
     def initialize(attributes = {})
       attrs = attributes.transform_keys(&:to_sym)
@@ -566,6 +574,8 @@ module ZfsMgmt
 
       attrs[:mbuffer] = !ZfsMgmt.prop_off?(props['zfsmgmt:mbuffer']) if props.key?('zfsmgmt:mbuffer')
       attrs[:mbuffer_size] = props['zfsmgmt:mbuffer_size'] if props.key?('zfsmgmt:mbuffer_size')
+      attrs[:hold] = ZfsMgmt.prop_on?(props['zfsmgmt:hold']) if props.key?('zfsmgmt:hold')
+      attrs[:hold_tag] = props['zfsmgmt:hold_tag'] if props.key?('zfsmgmt:hold_tag')
 
       attrs[:restic_backup] = ZfsMgmt.prop_on?(props['zfsmgmt:restic_backup']) if props.key?('zfsmgmt:restic_backup')
       attrs[:restic_repository] = props['zfsmgmt:restic_repository'] if props.key?('zfsmgmt:restic_repository')
@@ -616,6 +626,26 @@ module ZfsMgmt
       return if mbuffer_size.nil? || mbuffer_size.is_a?(String)
 
       errors.add(:mbuffer_size, 'must be a string')
+    end
+
+    def validate_hold
+      return if hold.nil? || hold == true || hold == false
+
+      errors.add(:hold, 'must be a boolean')
+    end
+
+    def validate_hold_tag
+      return if hold_tag.nil?
+
+      unless hold_tag.is_a?(String) && !hold_tag.empty? && !hold_tag.match?(/\s/)
+        errors.add(:hold_tag, 'must be a non-empty string without whitespace')
+      end
+    end
+
+    def validate_hold_mutual_exclusion
+      return unless hold == true && send_holds == true
+
+      errors.add(:hold, 'cannot be enabled together with send_holds')
     end
 
     def validate_string_hash(attr, value, expected_desc)

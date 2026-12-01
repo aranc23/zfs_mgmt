@@ -15,6 +15,8 @@ require 'timeout'
 require 'pstore'
 require 'json'
 require 'fileutils'
+require 'socket'
+require 'digest'
 
 $logger = Logger.new(STDERR, progname: 'zfs_mgmt')
 
@@ -103,6 +105,8 @@ module ZfsMgmt
   end
 
   DEFAULT_SSH_CONFIG = { 'BatchMode' => 'yes' }.freeze
+  DEFAULT_HOLD_TAG = 'zfsmgmt'.freeze
+  MAX_HOLD_TAG_LENGTH = 200
 
   def self.parse_kv_entry(entry, context: nil, label: 'override')
     str = entry.to_s.strip
@@ -369,6 +373,12 @@ module ZfsMgmt
     if config.mbuffer_size && !config.mbuffer_size.to_s.empty?
       top_defaults['zfsmgmt:mbuffer_size'] = config.mbuffer_size
     end
+    unless config.hold.nil?
+      top_defaults['zfsmgmt:hold'] = config.hold ? 'true' : 'false'
+    end
+    if config.hold_tag && !config.hold_tag.to_s.empty?
+      top_defaults['zfsmgmt:hold_tag'] = config.hold_tag
+    end
 
     merged = base.merge(top_defaults).merge(config.zfs_props_for(zfs_name))
     excludes = merge_excludes(base['zfsmgmt:excludes'], config.excludes, *config.zfs_excludes_layers_for(zfs_name), strip_knockouts: true)
@@ -415,6 +425,8 @@ module ZfsMgmt
       'recv_state',
       'mbuffer',
       'mbuffer_size',
+      'hold',
+      'hold_tag',
       'excludes',
       'overrides',
       'ssh_config',
@@ -434,10 +446,17 @@ module ZfsMgmt
     end
   end
 
-  def self.zfs_holds(snapshot)
-    com = [global_options['zfs_binary'], 'holds', '-H', snapshot]
-    $logger.debug("#{com.join(' ')}")
-    out = %x(#{com.join(' ')})
+  def self.zfs_binary
+    (global_options && (global_options[:zfs_binary] || global_options['zfs_binary'])) || 'zfs'
+  end
+
+  def self.zfs_holds(snapshot, recursive: false, command_prefix: [])
+    com = [zfs_binary, 'holds', '-H']
+    com.push('-r') if recursive
+    com.push(snapshot)
+    full_com = command_prefix.nil? || command_prefix.empty? ? com : command_prefix + [sq(com.join(' '))]
+    $logger.debug(full_com.join(' '))
+    out = %x(#{full_com.join(' ')})
     unless $?.success?
       errstr = "unable to retrieves holds for snapshot: #{snapshot}"
       $logger.error(errstr)
@@ -445,25 +464,34 @@ module ZfsMgmt
     end
     a = []
     out.split("\n").each do |ln|
-      a.push(ln.split("\t")[1])
+      tag = ln.split("\t")[1]
+      a.push(tag) if tag && !a.include?(tag)
     end
     a
   end
 
-  def self.zfs_hold(hold,snapshot)
-    com = [global_options['zfs_binary'], 'hold', hold, snapshot]
-    system_com(com)
-    unless $?.success?
+  def self.zfs_hold(hold, snapshot, recursive: false, command_prefix: [])
+    com = [zfs_binary, 'hold']
+    com.push('-r') if recursive
+    com.push(hold, snapshot)
+    full_com = command_prefix.nil? || command_prefix.empty? ? com : command_prefix + [sq(com.join(' '))]
+    status = system_com(full_com)
+    ok = status.respond_to?(:success?) ? status.success? : (status != false && !$?.nil? && $?.success?)
+    unless ok
       errstr = "unable to set hold: #{hold} for snapshot: #{snapshot}"
       $logger.error(errstr)
       raise errstr
     end
   end
 
-  def self.zfs_release(hold,snapshot)
-    com = [@global_options['zfs_binary'], 'release', hold, snapshot]
-    system_com(com)
-    unless $?.success?
+  def self.zfs_release(hold, snapshot, recursive: false, command_prefix: [])
+    com = [zfs_binary, 'release']
+    com.push('-r') if recursive
+    com.push(hold, snapshot)
+    full_com = command_prefix.nil? || command_prefix.empty? ? com : command_prefix + [sq(com.join(' '))]
+    status = system_com(full_com)
+    ok = status.respond_to?(:success?) ? status.success? : (status != false && !$?.nil? && $?.success?)
+    unless ok
       errstr = "unable to release hold: #{hold} for snapshot: #{snapshot}"
       $logger.error(errstr)
       raise errstr
@@ -938,9 +966,168 @@ module ZfsMgmt
                  operation: 'recv')
   end
 
+  def self.hold_enabled?(options, props = nil)
+    opts = options || {}
+    ['hold', :hold].each do |k|
+      return opts[k] if key_comp?(opts, k, [true, false])
+    end
+    if props.is_a?(ZfsMgmt::Zfs)
+      return props.hold if props.config_merged?
+      if config
+        cfg_props = config.zfs_props_for(props.name)
+        return prop_on?(cfg_props['zfsmgmt:hold']) if cfg_props.key?('zfsmgmt:hold')
+        return config.hold unless config.hold.nil?
+      end
+      return props.hold == true
+    end
+    if config && !config.hold.nil?
+      return config.hold
+    end
+    return true if props.is_a?(Hash) && key_comp?(props, 'zfsmgmt:hold', method(:prop_on?))
+
+    false
+  end
+
+  def self.resolve_hold_tag(options, props = nil)
+    opts = options || {}
+    ['hold_tag', :hold_tag].each do |k|
+      val = opts[k]
+      return val if val && !val.to_s.empty?
+    end
+    if props.is_a?(ZfsMgmt::Zfs)
+      if props.config_merged?
+        return (props.hold_tag && !props.hold_tag.to_s.empty?) ? props.hold_tag : DEFAULT_HOLD_TAG
+      end
+      if config
+        cfg_props = config.zfs_props_for(props.name)
+        return cfg_props['zfsmgmt:hold_tag'] if cfg_props.key?('zfsmgmt:hold_tag') && !cfg_props['zfsmgmt:hold_tag'].to_s.empty?
+        return config.hold_tag if config.hold_tag && !config.hold_tag.to_s.empty?
+      end
+      return (props.hold_tag && !props.hold_tag.to_s.empty?) ? props.hold_tag : DEFAULT_HOLD_TAG
+    end
+    if config && config.hold_tag && !config.hold_tag.to_s.empty?
+      return config.hold_tag
+    end
+    if props.is_a?(Hash) && props['zfsmgmt:hold_tag'] && !props['zfsmgmt:hold_tag'].to_s.empty?
+      return props['zfsmgmt:hold_tag']
+    end
+
+    DEFAULT_HOLD_TAG
+  end
+
+  def self.local_hostname
+    Socket.gethostname
+  end
+
+  def self.effective_hold_tag(base_tag, operation:, state_destination:, recv_dataset:)
+    op = (operation == 'recv') ? 'recv' : 'send'
+    host = if op == 'recv'
+             local_hostname
+           else
+             remote, = parse_destination(state_destination)
+             remote && !remote.empty? ? remote.split('@', 2).last : 'local'
+           end
+    raw_tag = "#{base_tag}:#{op}:#{host}:#{recv_dataset}"
+    sanitized = raw_tag.gsub(/[^A-Za-z0-9._:\/-]/, '_')
+    return sanitized if sanitized.bytesize <= MAX_HOLD_TAG_LENGTH
+
+    digest = Digest::SHA256.hexdigest(sanitized)[0, 16]
+    "#{sanitized.byteslice(0, MAX_HOLD_TAG_LENGTH - 17)}-#{digest}"
+  end
+
+  def self.send_replicate?(options, zfs_obj)
+    opts = options || {}
+    ['replicate', :replicate].each do |k|
+      return opts[k] if key_comp?(opts, k, [true, false])
+    end
+    zfs_obj.send_replicate == true
+  end
+
+  def self.send_holds?(options, zfs_obj)
+    opts = options || {}
+    ['holds', :holds].each do |k|
+      return opts[k] if key_comp?(opts, k, [true, false])
+    end
+    zfs_obj.send_holds == true
+  end
+
+  def self.transfer_noop?(options, zfs_obj)
+    opts = options || {}
+    ['noop', :noop].each do |k|
+      return opts[k] if key_comp?(opts, k, [true, false])
+    end
+    zfs_obj.recv_noop == true
+  end
+
+  def self.ensure_snapshot_hold(hold_tag, snapshot, snap_info: nil, recursive: false, command_prefix: [])
+    unless snap_info.is_a?(Hash) && snap_info.key?('userrefs') && snap_info['userrefs'].to_i == 0
+      existing_holds = zfs_holds(snapshot, recursive: recursive, command_prefix: command_prefix)
+      return [true, false] if existing_holds.include?(hold_tag)
+    end
+
+    zfs_hold(hold_tag, snapshot, recursive: recursive, command_prefix: command_prefix)
+    if snap_info.is_a?(Hash) && !snap_info.frozen?
+      snap_info['userrefs'] = snap_info['userrefs'].to_i + 1
+    end
+    [true, true]
+  rescue StandardError => e
+    $logger.error("unable to ensure hold #{hold_tag} on #{snapshot}: #{e.message}")
+    [false, false]
+  end
+
+  def self.safe_zfs_release(hold_tag, snapshot, snap_info: nil, recursive: false, command_prefix: [])
+    zfs_release(hold_tag, snapshot, recursive: recursive, command_prefix: command_prefix)
+    if snap_info.is_a?(Hash) && !snap_info.frozen? && snap_info.key?('userrefs')
+      snap_info['userrefs'] = [snap_info['userrefs'].to_i - 1, 0].max
+    end
+    true
+  rescue StandardError => e
+    $logger.error("unable to release hold #{hold_tag} on #{snapshot}: #{e.message}")
+    false
+  end
+
+  def self.release_stale_holds(hold_tag, snaps, keep_snapshot:, recursive: false, command_prefix: [])
+    return unless snaps.is_a?(Hash)
+
+    snaps.each do |snap, info|
+      next if snap == keep_snapshot
+      next if info.is_a?(Hash) && info.key?('userrefs') && info['userrefs'].to_i == 0
+
+      begin
+        holds = zfs_holds(snap, recursive: recursive, command_prefix: command_prefix)
+      rescue StandardError => e
+        $logger.error("unable to inspect holds on #{snap}: #{e.message}")
+        next
+      end
+      next unless holds.include?(hold_tag)
+
+      safe_zfs_release(hold_tag, snap, snap_info: info, recursive: recursive, command_prefix: command_prefix)
+    end
+  end
+
+  def self.reconcile_synced_holds(hold_tag, send_snap:, recv_snap:, send_snaps:, recv_snaps:, recursive:, send_prefix:, recv_prefix:)
+    send_ok, = ensure_snapshot_hold(hold_tag, send_snap, snap_info: send_snaps[send_snap], recursive: recursive, command_prefix: send_prefix)
+    return unless send_ok
+
+    recv_ok, = ensure_snapshot_hold(hold_tag, recv_snap, snap_info: recv_snaps[recv_snap], recursive: recursive, command_prefix: recv_prefix)
+    return unless recv_ok
+
+    release_stale_holds(hold_tag, send_snaps, keep_snapshot: send_snap, recursive: recursive, command_prefix: send_prefix)
+    release_stale_holds(hold_tag, recv_snaps, keep_snapshot: recv_snap, recursive: recursive, command_prefix: recv_prefix)
+  end
+
   def self.zfs_transfer(options, zfs_obj, send_dataset:, send_snaps:, recv_dataset:, recv_target:, send_prefix: [], recv_prefix: [], state_source:, state_destination:, operation: nil)
     sorted = send_snaps.keys.sort { |a, b| send_snaps[a]['creation'] <=> send_snaps[b]['creation'] }
     local_recv_only = (operation == 'recv' && recv_prefix.empty?)
+    if hold_enabled?(options, zfs_obj) && send_holds?(options, zfs_obj)
+      $logger.error("#{send_dataset}: hold and send_holds cannot both be enabled, skipping")
+      return
+    end
+    manage_holds = hold_enabled?(options, zfs_obj) && !transfer_noop?(options, zfs_obj)
+    base_hold_tag = resolve_hold_tag(options, zfs_obj)
+    hold_tag = effective_hold_tag(base_hold_tag, operation: operation, state_destination: state_destination, recv_dataset: recv_dataset)
+    replicating = send_replicate?(options, zfs_obj)
+    holds_reconciled_for_newest = false
 
     # does the receiving zfs already exist?
     recv_zfs_state = ''
@@ -967,17 +1154,31 @@ module ZfsMgmt
     if recv_zfs_state == 'missing'
       # the zfs does not exist, send initial (oldest?) snapshot
       source = sorted[0]
-      if options[:initial_snapshot] == 'newest' or
-         key_comp?(options, 'replicate') or
-         zfs_obj.send_replicate
+      if options[:initial_snapshot] == 'newest' or replicating
         source = sorted[-1]
+      end
+      placed_send_hold = false
+      if manage_holds
+        send_ok, placed_send_hold = ensure_snapshot_hold(hold_tag, source, snap_info: send_snaps[source], recursive: replicating, command_prefix: send_prefix)
+        return unless send_ok
       end
       raw_send_cmd = zfs_send_args(options, zfs_obj, [], source)
       com = build_transfer_command(options, zfs_obj, raw_send_cmd: raw_send_cmd, recv_target: recv_target, send_prefix: send_prefix, recv_prefix: recv_prefix)
       status = system_com(com)
       record_send_state(state_source, status, destination: state_destination, operation: operation) unless options[:noop]
       unless status && status.success?
+        if manage_holds && placed_send_hold
+          safe_zfs_release(hold_tag, source, snap_info: send_snaps[source], recursive: replicating, command_prefix: send_prefix)
+        end
         return
+      end
+      if manage_holds
+        recv_source = source.sub(/\A#{Regexp.escape(send_dataset)}@/, "#{recv_dataset}@")
+        recv_ok, = ensure_snapshot_hold(hold_tag, recv_source, snap_info: nil, recursive: replicating, command_prefix: recv_prefix)
+        if recv_ok
+          release_stale_holds(hold_tag, send_snaps, keep_snapshot: source, recursive: replicating, command_prefix: send_prefix)
+          holds_reconciled_for_newest = (source == sorted[-1])
+        end
       end
 
     elsif recv_zfs_state != 'present'
@@ -1012,6 +1213,16 @@ module ZfsMgmt
       else
         $logger.info("the most recent local snapshot (#{sorted[-1]}) already exists on the remote side (#{newest_on_recv})")
       end
+      if manage_holds && !holds_reconciled_for_newest
+        reconcile_synced_holds(hold_tag,
+                               send_snap: sorted[-1],
+                               recv_snap: newest_on_recv,
+                               send_snaps: send_snaps,
+                               recv_snaps: recv_snaps,
+                               recursive: replicating,
+                               send_prefix: send_prefix,
+                               recv_prefix: recv_prefix)
+      end
       return
     end
     recv_snaps.sort_by { |_k, v| -v['creation'] }.each do |rsnap, _v|
@@ -1027,10 +1238,28 @@ module ZfsMgmt
           i_opt = '-I'
         end
 
-        raw_send_cmd = zfs_send_args(options, zfs_obj, [i_opt, dq('@' + rsnap.split('@')[1])], sorted[-1])
+        target_send_snap = sorted[-1]
+        placed_send_hold = false
+        if manage_holds
+          send_ok, placed_send_hold = ensure_snapshot_hold(hold_tag, target_send_snap, snap_info: send_snaps[target_send_snap], recursive: replicating, command_prefix: send_prefix)
+          return unless send_ok
+        end
+
+        raw_send_cmd = zfs_send_args(options, zfs_obj, [i_opt, dq('@' + rsnap.split('@')[1])], target_send_snap)
         com = build_transfer_command(options, zfs_obj, raw_send_cmd: raw_send_cmd, recv_target: recv_target, send_prefix: send_prefix, recv_prefix: recv_prefix)
         status = system_com(com)
         record_send_state(state_source, status, destination: state_destination, operation: operation) unless options[:noop]
+        if status && status.success?
+          if manage_holds
+            recv_ok, = ensure_snapshot_hold(hold_tag, newest_on_recv, snap_info: nil, recursive: replicating, command_prefix: recv_prefix)
+            if recv_ok
+              release_stale_holds(hold_tag, send_snaps, keep_snapshot: target_send_snap, recursive: replicating, command_prefix: send_prefix)
+              release_stale_holds(hold_tag, recv_snaps, keep_snapshot: newest_on_recv, recursive: replicating, command_prefix: recv_prefix)
+            end
+          end
+        elsif manage_holds && placed_send_hold
+          safe_zfs_release(hold_tag, target_send_snap, snap_info: send_snaps[target_send_snap], recursive: replicating, command_prefix: send_prefix)
+        end
         return
       end
       $logger.debug("skipping #{local_recv_only ? 'local' : 'remote'} snapshot #{rsnap} because the same snapshot doesn't exist on sending side #{matching_send_snap}")
