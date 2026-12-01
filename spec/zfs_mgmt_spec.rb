@@ -364,27 +364,10 @@ RSpec.describe ZfsMgmt do
   end
 
   describe ZfsMgmt::ZfsMgr::Send do
-    it "dispatches `send state` to send_state_show(check: false)" do
-      expect(ZfsMgmt).to receive(:send_state_show).with(check: false, filter: ".+")
-      described_class.start(["state"])
-    end
-
-    it "dispatches `send state --check` to send_state_show(check: true)" do
-      expect(ZfsMgmt).to receive(:send_state_show).with(check: true, filter: ".+")
-      described_class.start(["state", "--check"])
-    end
-
-    it "dispatches `send state delete <source>` and `send state delete <source> <dest>` to send_state_delete" do
-      expect(ZfsMgmt).to receive(:send_state_delete).with("zpool/zfs/zfssub")
-      described_class.start(["state", "delete", "zpool/zfs/zfssub"])
-
-      expect(ZfsMgmt).to receive(:send_state_delete).with("zpool/zfs/zfssub", "backup/pool/zfssub")
-      described_class.start(["state", "delete", "zpool/zfs/zfssub", "backup/pool/zfssub"])
-    end
-
-    it "dispatches `send state wipe` to send_state_wipe" do
-      expect(ZfsMgmt).to receive(:send_state_wipe)
-      described_class.start(["state", "wipe"])
+    it "no longer defines a state subcommand" do
+      expect(described_class.commands.keys).not_to include("state")
+      expect(described_class.subcommands).not_to include("state")
+      expect(defined?(ZfsMgmt::ZfsMgr::Send::State)).to be_nil
     end
 
     describe "#all recv_state CLI flags" do
@@ -2785,18 +2768,111 @@ RSpec.describe ZfsMgmt do
       described_class.start(["all", "--filter", "^backup/", "--no-mbuffer", "--verbose", "mbuffer_send", "--hold", "--hold-tag", "pull_hold"])
     end
 
-    it "dispatches `recv state` subcommands to the shared state DB helpers" do
+    it "no longer defines a state subcommand" do
+      expect(described_class.commands.keys).not_to include("state")
+      expect(described_class.subcommands).not_to include("state")
+    end
+  end
+
+  describe ZfsMgmt::ZfsMgr::State do
+    it "dispatches default command, `show`, `--check`, and `--filter` to send_state_show" do
       expect(ZfsMgmt).to receive(:send_state_show).with(check: false, filter: ".+")
-      described_class.start(["state"])
+      described_class.start([])
+
+      expect(ZfsMgmt).to receive(:send_state_show).with(check: false, filter: ".+")
+      described_class.start(["show"])
 
       expect(ZfsMgmt).to receive(:send_state_show).with(check: true, filter: ".+")
-      described_class.start(["state", "--check"])
+      described_class.start(["--check"])
 
-      expect(ZfsMgmt).to receive(:send_state_delete).with("srchost:tank/a", "backup/a")
-      described_class.start(["state", "delete", "srchost:tank/a", "backup/a"])
+      expect(ZfsMgmt).to receive(:send_state_show).with(check: true, filter: "^tank/")
+      described_class.start(["--filter", "^tank/", "--check"])
+    end
 
+    it "dispatches `delete <source>` and `delete <source> <dest>` to send_state_delete" do
+      expect(ZfsMgmt).to receive(:send_state_delete).with("zpool/zfs/zfssub")
+      described_class.start(["delete", "zpool/zfs/zfssub"])
+
+      expect(ZfsMgmt).to receive(:send_state_delete).with("zpool/zfs/zfssub", "backup/pool/zfssub")
+      described_class.start(["delete", "zpool/zfs/zfssub", "backup/pool/zfssub"])
+    end
+
+    it "dispatches `wipe` to send_state_wipe" do
       expect(ZfsMgmt).to receive(:send_state_wipe)
-      described_class.start(["state", "wipe"])
+      described_class.start(["wipe"])
+    end
+
+    describe "bin/zfsmgr CLI integration" do
+      let(:lib_dir) { File.expand_path("../lib", __dir__) }
+      let(:zfsmgr_bin) { File.expand_path("../bin/zfsmgr", __dir__) }
+
+      def run_zfsmgr(env, *args)
+        Open3.capture3(env, RbConfig.ruby, "-I", lib_dir, zfsmgr_bin, *args)
+      end
+
+      it "exposes top-level `state`, removes `send state` / `recv state`, and manages the state DB end-to-end" do
+        require "open3"
+        require "rbconfig"
+
+        Dir.mktmpdir do |tmpdir|
+          env = { "XDG_STATE_HOME" => tmpdir }
+          db_path = File.join(tmpdir, "zfs_mgmt", "send_state.pstore")
+
+          help_out, help_err, help_status = run_zfsmgr(env)
+          expect(help_status.success?).to eq(true), "stderr: #{help_err}"
+          expect(help_out).to include("zfsmgr state [SUBCOMMAND ...ARGS]")
+
+          ts = Time.now.to_i - 600
+          prev_opts = ZfsMgmt.global_options
+          begin
+            ZfsMgmt.global_options = { state_db: db_path }
+            ZfsMgmt.record_send_state("tank/a", 0, destination: "backup/a", timestamp: ts)
+            ZfsMgmt.record_send_state("prodhost:tank/b", 0, destination: "backup/b", timestamp: ts, operation: "recv")
+          ensure
+            ZfsMgmt.global_options = prev_opts
+          end
+
+          show_out, show_err, show_status = run_zfsmgr(env, "state")
+          expect(show_status.success?).to eq(true), "stderr: #{show_err}"
+          expect(show_out).to include("send")
+          expect(show_out).to include("tank/a")
+          expect(show_out).to include("backup/a")
+          expect(show_out).to include("recv")
+          expect(show_out).to include("prodhost:tank/b")
+          expect(show_out).to include("backup/b")
+
+          check_out, check_err, check_status = run_zfsmgr(env, "state", "--check")
+          expect(check_status.success?).to eq(true), "stderr: #{check_err}"
+          expect(check_out).to include('"zfs_send tank/a -> backup/a"')
+          expect(check_out).to include('"zfs_recv prodhost:tank/b -> backup/b"')
+
+          filter_out, filter_err, filter_status = run_zfsmgr(env, "state", "--filter", "^prodhost:", "--check")
+          expect(filter_status.success?).to eq(true), "stderr: #{filter_err}"
+          expect(filter_out).not_to include('"zfs_send tank/a -> backup/a"')
+          expect(filter_out).to include('"zfs_recv prodhost:tank/b -> backup/b"')
+
+          _del_out, del_err, del_status = run_zfsmgr(env, "state", "delete", "tank/a", "backup/a")
+          expect(del_status.success?).to eq(true), "stderr: #{del_err}"
+
+          after_del_out, after_del_err, after_del_status = run_zfsmgr(env, "state", "--check")
+          expect(after_del_status.success?).to eq(true), "stderr: #{after_del_err}"
+          expect(after_del_out).not_to include("tank/a -> backup/a")
+          expect(after_del_out).to include('"zfs_recv prodhost:tank/b -> backup/b"')
+
+          _wipe_out, wipe_err, wipe_status = run_zfsmgr(env, "state", "wipe")
+          expect(wipe_status.success?).to eq(true), "stderr: #{wipe_err}"
+
+          after_wipe_out, after_wipe_err, after_wipe_status = run_zfsmgr(env, "state")
+          expect(after_wipe_status.success?).to eq(true), "stderr: #{after_wipe_err}"
+          expect(after_wipe_out.strip).to eq("")
+
+          _send_out, send_err, _send_status = run_zfsmgr(env, "send", "state")
+          expect(send_err).to include('Could not find command "state"')
+
+          _recv_out, recv_err, _recv_status = run_zfsmgr(env, "recv", "state")
+          expect(recv_err).to include('Could not find command "state"')
+        end
+      end
     end
   end
 
