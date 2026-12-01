@@ -1,59 +1,58 @@
-# coding: utf-8
 require "zfs_mgmt/version"
 require "thor"
 require "zfs_mgmt/zfs"
 require "zfs_mgmt/config"
 require "zfs_mgmt/restic"
 require "zfs_mgmt/zfs_mgr"
-require 'pp'
-require 'date'
-require 'logger'
-require 'text-table'
-require 'open3'
-require 'filesize'
-require 'timeout'
-require 'pstore'
-require 'json'
-require 'fileutils'
-require 'socket'
-require 'digest'
-
-$logger = Logger.new(STDERR, progname: 'zfs_mgmt')
-
-$date_patterns = {
-  'hourly' => '%F Hour %H',
-  'daily' => '%F',
-  'weekly' => '%Y Week %U', # week, starting on sunday
-  'monthly' => '%Y-%m',
-  'yearly' => '%Y',
-}
-
-$time_pattern_map = {}
-$date_patterns.keys.each do |tf|
-  $time_pattern_map[tf[0]] = tf
-end
-
-$time_specs = {
-  's' => 1,
-  'm' => 60,
-  'h' => 60*60,
-  'd' => 24*60*60,
-  'w' => 7*24*60*60,
-}
-
-$properties_xlate = {
-  'userrefs' => ->(x) { x.to_i },
-  'creation' => ->(x) { x.to_i },
-}
-
-$lock = nil
+require "pp"
+require "date"
+require "logger"
+require "text-table"
+require "open3"
+require "filesize"
+require "timeout"
+require "pstore"
+require "json"
+require "fileutils"
+require "socket"
+require "digest"
 
 module ZfsMgmt
-  KNOCKOUT_PREFIX = '**'.freeze
+  KNOCKOUT_PREFIX = "**".freeze
   DESTINATION_REMOTE_RE = /\A((?:[^@:\/\s]+@)?[^:\/\s]+):(.+)\z/
+
+  DATE_PATTERNS = {
+    "hourly" => "%F Hour %H",
+    "daily" => "%F",
+    "weekly" => "%Y Week %U", # week, starting on sunday
+    "monthly" => "%Y-%m",
+    "yearly" => "%Y"
+  }.freeze
+
+  TIME_PATTERN_MAP = DATE_PATTERNS.keys.each_with_object({}) do |tf, map|
+    map[tf[0]] = tf
+  end.freeze
+
+  TIME_SPECS = {
+    "s" => 1,
+    "m" => 60,
+    "h" => 60 * 60,
+    "d" => 24 * 60 * 60,
+    "w" => 7 * 24 * 60 * 60
+  }.freeze
+
+  PROPERTIES_XLATE = {
+    "userrefs" => ->(x) { x.to_i },
+    "creation" => ->(x) { x.to_i }
+  }.freeze
 
   class << self
     attr_accessor :global_options, :config
+    attr_writer :logger
+
+    def logger
+      @logger ||= Logger.new($stderr, progname: "zfs_mgmt")
+    end
   end
 
   def self.parse_destination(dest)
@@ -78,17 +77,17 @@ module ZfsMgmt
     when nil
       []
     when String
-      value.split(',').map(&:strip).reject(&:empty?).uniq
+      value.split(",").map(&:strip).reject(&:empty?).uniq
     when Array
-      value.flat_map { |v| v.is_a?(String) ? v.split(',').map(&:strip) : [] }.reject(&:empty?).uniq
+      value.flat_map { |v| v.is_a?(String) ? v.split(",").map(&:strip) : [] }.reject(&:empty?).uniq
     else
       []
     end
   end
 
   def self.warn_deprecated_remote(context = nil)
-    suffix = context ? " (#{context})" : ''
-    $logger&.warn("remote option is deprecated#{suffix}; include the remote host in destination instead (e.g. user@host:pool/dataset)")
+    suffix = context ? " (#{context})" : ""
+    ZfsMgmt.logger&.warn("remote option is deprecated#{suffix}; include the remote host in destination instead (e.g. user@host:pool/dataset)")
   end
 
   def self.parse_excludes(value)
@@ -96,7 +95,7 @@ module ZfsMgmt
     when nil
       []
     when String
-      value.split(',').map(&:strip).reject(&:empty?)
+      value.split(",").map(&:strip).reject(&:empty?)
     when Array
       value.map { |v| v.to_s.strip }.reject(&:empty?)
     else
@@ -104,39 +103,39 @@ module ZfsMgmt
     end
   end
 
-  DEFAULT_SSH_CONFIG = { 'BatchMode' => 'yes' }.freeze
-  DEFAULT_HOLD_TAG = 'zfsmgmt'.freeze
+  DEFAULT_SSH_CONFIG = {"BatchMode" => "yes"}.freeze
+  DEFAULT_HOLD_TAG = "zfsmgmt".freeze
   MAX_HOLD_TAG_LENGTH = 200
 
-  def self.parse_kv_entry(entry, context: nil, label: 'override')
+  def self.parse_kv_entry(entry, context: nil, label: "override")
     str = entry.to_s.strip
     return nil if str.empty?
     return [KNOCKOUT_PREFIX, KNOCKOUT_PREFIX] if str == KNOCKOUT_PREFIX
 
-    if str.include?('=')
-      k, v = str.split('=', 2)
+    if str.include?("=")
+      k, v = str.split("=", 2)
       k = k.strip
       v = v.strip
       if k.empty?
-        target = context ? " on #{context}" : ''
-        $logger&.warn("ignoring malformed #{label} '#{str}'#{target}")
+        target = context ? " on #{context}" : ""
+        ZfsMgmt.logger&.warn("ignoring malformed #{label} '#{str}'#{target}")
         return nil
       end
       return [k, v]
     end
 
     if str.start_with?(KNOCKOUT_PREFIX)
-      k = str[KNOCKOUT_PREFIX.length..-1].strip
+      k = str[KNOCKOUT_PREFIX.length..].strip
       return [KNOCKOUT_PREFIX, KNOCKOUT_PREFIX] if k.empty?
       return [k, KNOCKOUT_PREFIX]
     end
 
-    target = context ? " on #{context}" : ''
-    $logger&.warn("ignoring malformed #{label} '#{str}'#{target}")
+    target = context ? " on #{context}" : ""
+    ZfsMgmt.logger&.warn("ignoring malformed #{label} '#{str}'#{target}")
     nil
   end
 
-  def self.parse_kv_map(value, context: nil, label: 'override')
+  def self.parse_kv_map(value, context: nil, label: "override")
     case value
     when nil
       {}
@@ -149,7 +148,7 @@ module ZfsMgmt
       end
     when String
       result = {}
-      value.split(',').each do |part|
+      value.split(",").each do |part|
         parsed = parse_kv_entry(part, context: context, label: label)
         next unless parsed
 
@@ -171,15 +170,15 @@ module ZfsMgmt
   end
 
   def self.parse_override_entry(entry, context: nil)
-    parse_kv_entry(entry, context: context, label: 'override')
+    parse_kv_entry(entry, context: context, label: "override")
   end
 
   def self.parse_overrides(value, context: nil)
-    parse_kv_map(value, context: context, label: 'override')
+    parse_kv_map(value, context: context, label: "override")
   end
 
   def self.parse_ssh_config(value, context: nil)
-    parse_kv_map(value, context: context, label: 'ssh_config')
+    parse_kv_map(value, context: context, label: "ssh_config")
   end
 
   def self.merge_excludes(*layers, strip_knockouts: true)
@@ -192,7 +191,7 @@ module ZfsMgmt
           result.clear
           result << KNOCKOUT_PREFIX unless strip_knockouts
         elsif item.start_with?(KNOCKOUT_PREFIX)
-          target = item[KNOCKOUT_PREFIX.length..-1].strip
+          target = item[KNOCKOUT_PREFIX.length..].strip
           next if target.empty?
 
           result.delete(target)
@@ -287,13 +286,13 @@ module ZfsMgmt
   def self.ssh_command_prefix(remote, ssh_config = DEFAULT_SSH_CONFIG)
     return [] if remote.nil? || remote.to_s.empty?
 
-    com = ['ssh']
+    com = ["ssh"]
     opts = ssh_config.nil? ? DEFAULT_SSH_CONFIG : ssh_config
     opts.each do |k, v|
       next if v == KNOCKOUT_PREFIX
 
       opt_str = "#{k}=#{v}"
-      com.push('-o', opt_str =~ /\s/ ? dq(opt_str) : opt_str)
+      com.push("-o", /\s/.match?(opt_str) ? dq(opt_str) : opt_str)
     end
     com.push(remote)
     com
@@ -308,11 +307,11 @@ module ZfsMgmt
       return global_options[:config_dir]
     end
     if Process.euid == 0
-      '/etc/zfsmgr'
-    elsif ENV['XDG_CONFIG_HOME'] && !ENV['XDG_CONFIG_HOME'].empty?
-      File.join(ENV['XDG_CONFIG_HOME'], 'zfsmgr')
+      "/etc/zfsmgr"
+    elsif ENV["XDG_CONFIG_HOME"] && !ENV["XDG_CONFIG_HOME"].empty?
+      File.join(ENV["XDG_CONFIG_HOME"], "zfsmgr")
     else
-      File.join(Dir.home, '.config', 'zfsmgr')
+      File.join(Dir.home, ".config", "zfsmgr")
     end
   end
 
@@ -324,13 +323,13 @@ module ZfsMgmt
     target_files = []
     dir = config_dir || self.config_dir
     if all && dir && Dir.exist?(dir)
-      target_files.concat(Dir.glob(File.join(dir, '*.toml')).sort)
+      target_files.concat(Dir.glob(File.join(dir, "*.toml")).sort)
     end
     target_files.concat(Array(files))
     target_files.uniq!
 
     if !all && target_files.empty?
-      err.puts('Error: specify one or more config files or --all') unless quiet
+      err.puts("Error: specify one or more config files or --all") unless quiet
       return false
     end
 
@@ -368,98 +367,102 @@ module ZfsMgmt
 
     top_defaults = {}
     unless config.mbuffer.nil?
-      top_defaults['zfsmgmt:mbuffer'] = config.mbuffer ? 'true' : 'false'
+      top_defaults["zfsmgmt:mbuffer"] = config.mbuffer ? "true" : "false"
     end
     if config.mbuffer_size && !config.mbuffer_size.to_s.empty?
-      top_defaults['zfsmgmt:mbuffer_size'] = config.mbuffer_size
+      top_defaults["zfsmgmt:mbuffer_size"] = config.mbuffer_size
     end
     unless config.hold.nil?
-      top_defaults['zfsmgmt:hold'] = config.hold ? 'true' : 'false'
+      top_defaults["zfsmgmt:hold"] = config.hold ? "true" : "false"
     end
     if config.hold_tag && !config.hold_tag.to_s.empty?
-      top_defaults['zfsmgmt:hold_tag'] = config.hold_tag
+      top_defaults["zfsmgmt:hold_tag"] = config.hold_tag
     end
 
     merged = base.merge(top_defaults).merge(config.zfs_props_for(zfs_name))
-    excludes = merge_excludes(base['zfsmgmt:excludes'], config.excludes, *config.zfs_excludes_layers_for(zfs_name), strip_knockouts: true)
-    overrides = merge_overrides(base['zfsmgmt:overrides'], config.overrides, *config.zfs_overrides_layers_for(zfs_name), strip_knockouts: true)
-    ssh_config = merge_ssh_config(base['zfsmgmt:ssh_config'], config.ssh_config, *config.zfs_ssh_config_layers_for(zfs_name), strip_knockouts: false)
+    excludes = merge_excludes(base["zfsmgmt:excludes"], config.excludes, *config.zfs_excludes_layers_for(zfs_name), strip_knockouts: true)
+    overrides = merge_overrides(base["zfsmgmt:overrides"], config.overrides, *config.zfs_overrides_layers_for(zfs_name), strip_knockouts: true)
+    ssh_config = merge_ssh_config(base["zfsmgmt:ssh_config"], config.ssh_config, *config.zfs_ssh_config_layers_for(zfs_name), strip_knockouts: false)
     if excludes.empty?
-      merged.delete('zfsmgmt:excludes')
+      merged.delete("zfsmgmt:excludes")
     else
-      merged['zfsmgmt:excludes'] = excludes
+      merged["zfsmgmt:excludes"] = excludes
     end
     if overrides.empty?
-      merged.delete('zfsmgmt:overrides')
+      merged.delete("zfsmgmt:overrides")
     else
-      merged['zfsmgmt:overrides'] = overrides
+      merged["zfsmgmt:overrides"] = overrides
     end
     if ssh_config.empty?
-      merged.delete('zfsmgmt:ssh_config')
+      merged.delete("zfsmgmt:ssh_config")
     else
-      merged['zfsmgmt:ssh_config'] = ssh_config
+      merged["zfsmgmt:ssh_config"] = ssh_config
     end
     merged
   end
+
   class ZfsGetError < StandardError
   end
+
   class ZfsDatasetNotFoundError < ZfsGetError
   end
-  def self.custom_properties()
-    return [
-      'policy',
-      'manage',
-      'strategy',
-      'minage',
-      'matchsnaps',
-      'ignoresnaps',
-      'prefersnaps',
-      'snapshot',
-      'snap_prefix',
-      'snap_timestamp',
-      'send',
-      'remote',
-      'destination',
-      'recv',
-      'source',
-      'recv_state',
-      'mbuffer',
-      'mbuffer_size',
-      'hold',
-      'hold_tag',
-      'excludes',
-      'overrides',
-      'ssh_config',
+
+  def self.custom_properties
+    [
+      "policy",
+      "manage",
+      "strategy",
+      "minage",
+      "matchsnaps",
+      "ignoresnaps",
+      "prefersnaps",
+      "snapshot",
+      "snap_prefix",
+      "snap_timestamp",
+      "send",
+      "remote",
+      "destination",
+      "recv",
+      "source",
+      "recv_state",
+      "mbuffer",
+      "mbuffer_size",
+      "hold",
+      "hold_tag",
+      "excludes",
+      "overrides",
+      "ssh_config"
     ].map do |p|
-      ['zfsmgmt',p].join(':')
+      ["zfsmgmt", p].join(":")
     end
   end
+
   def self.timespec_to_seconds(spec)
     md = /^(\d+)([smhdw]?)/i.match(spec)
     unless md.length == 3
-      raise 'SpecParseError'
+      raise "SpecParseError"
     end
-    if md[2] and md[2].length > 0
-      return md[1].to_i * $time_specs[md[2].downcase]
+    if md[2] && (md[2].length > 0)
+      md[1].to_i * TIME_SPECS[md[2].downcase]
     else
-      return md[1].to_i
+      md[1].to_i
     end
   end
 
   def self.zfs_binary
-    (global_options && (global_options[:zfs_binary] || global_options['zfs_binary'])) || 'zfs'
+    (global_options && (global_options[:zfs_binary] || global_options["zfs_binary"])) || "zfs"
   end
 
   def self.zfs_holds(snapshot, recursive: false, command_prefix: [])
-    com = [zfs_binary, 'holds', '-H']
-    com.push('-r') if recursive
+    com = [zfs_binary, "holds", "-H"]
+    com.push("-r") if recursive
     com.push(snapshot)
-    full_com = command_prefix.nil? || command_prefix.empty? ? com : command_prefix + [sq(com.join(' '))]
-    $logger.debug(full_com.join(' '))
-    out = %x(#{full_com.join(' ')})
+    full_com = (command_prefix.nil? || command_prefix.empty?) ? com : command_prefix + [sq(com.join(" "))]
+    ZfsMgmt.logger.debug(full_com.join(" "))
+    out = `#{full_com.join(" ")}`
     unless $?.success?
       errstr = "unable to retrieves holds for snapshot: #{snapshot}"
-      $logger.error(errstr)
+      ZfsMgmt.logger.error(errstr)
       raise errstr
     end
     a = []
@@ -471,82 +474,82 @@ module ZfsMgmt
   end
 
   def self.zfs_hold(hold, snapshot, recursive: false, command_prefix: [])
-    com = [zfs_binary, 'hold']
-    com.push('-r') if recursive
+    com = [zfs_binary, "hold"]
+    com.push("-r") if recursive
     com.push(hold, snapshot)
-    full_com = command_prefix.nil? || command_prefix.empty? ? com : command_prefix + [sq(com.join(' '))]
+    full_com = (command_prefix.nil? || command_prefix.empty?) ? com : command_prefix + [sq(com.join(" "))]
     status = system_com(full_com)
     ok = status.respond_to?(:success?) ? status.success? : (status != false && !$?.nil? && $?.success?)
     unless ok
       errstr = "unable to set hold: #{hold} for snapshot: #{snapshot}"
-      $logger.error(errstr)
+      ZfsMgmt.logger.error(errstr)
       raise errstr
     end
   end
 
   def self.zfs_release(hold, snapshot, recursive: false, command_prefix: [])
-    com = [zfs_binary, 'release']
-    com.push('-r') if recursive
+    com = [zfs_binary, "release"]
+    com.push("-r") if recursive
     com.push(hold, snapshot)
-    full_com = command_prefix.nil? || command_prefix.empty? ? com : command_prefix + [sq(com.join(' '))]
+    full_com = (command_prefix.nil? || command_prefix.empty?) ? com : command_prefix + [sq(com.join(" "))]
     status = system_com(full_com)
     ok = status.respond_to?(:success?) ? status.success? : (status != false && !$?.nil? && $?.success?)
     unless ok
       errstr = "unable to release hold: #{hold} for snapshot: #{snapshot}"
-      $logger.error(errstr)
+      ZfsMgmt.logger.error(errstr)
       raise errstr
     end
   end
 
   def self.run_zfs_read_command(com, zfs:, command_prefix: [])
-    $logger.debug((command_prefix + com).join(' '))
-    so, se, status = Open3.capture3((command_prefix + com).join(' '))
+    ZfsMgmt.logger.debug((command_prefix + com).join(" "))
+    so, se, status = Open3.capture3((command_prefix + com).join(" "))
     if status.signaled?
-      $logger.error("process was signalled \"#{com.join(' ')}\", termsig #{status.termsig}")
-      raise ZfsGetError, "process was signalled \"#{com.join(' ')}\", termsig #{status.termsig}"
+      ZfsMgmt.logger.error("process was signalled \"#{com.join(" ")}\", termsig #{status.termsig}")
+      raise ZfsGetError, "process was signalled \"#{com.join(" ")}\", termsig #{status.termsig}"
     end
     unless status.success?
       if se =~ /cannot open '.*': dataset does not exist/i || se =~ /dataset does not exist/i
-        $logger.debug("dataset does not exist when running \"#{com.join(' ')}\", exit status #{status.exitstatus}")
-        so.split("\n").each { |l| $logger.debug("stdout: #{l}") }
-        se.split("\n").each { |l| $logger.debug("stderr: #{l}") }
+        ZfsMgmt.logger.debug("dataset does not exist when running \"#{com.join(" ")}\", exit status #{status.exitstatus}")
+        so.split("\n").each { |l| ZfsMgmt.logger.debug("stdout: #{l}") }
+        se.split("\n").each { |l| ZfsMgmt.logger.debug("stderr: #{l}") }
         raise ZfsDatasetNotFoundError, "dataset does not exist: #{zfs}"
       end
-      $logger.error("failed to execute \"#{com.join(' ')}\", exit status #{status.exitstatus}")
-      so.split("\n").each { |l| $logger.debug("stdout: #{l}") }
-      se.split("\n").each { |l| $logger.error("stderr: #{l}") }
-      raise ZfsGetError, "failed to execute \"#{com.join(' ')}\", exit status #{status.exitstatus}"
+      ZfsMgmt.logger.error("failed to execute \"#{com.join(" ")}\", exit status #{status.exitstatus}")
+      so.split("\n").each { |l| ZfsMgmt.logger.debug("stdout: #{l}") }
+      se.split("\n").each { |l| ZfsMgmt.logger.error("stderr: #{l}") }
+      raise ZfsGetError, "failed to execute \"#{com.join(" ")}\", exit status #{status.exitstatus}"
     end
     so
   end
 
-  def self.zfsget(properties: ['all'],types: ['filesystem','volume'],zfs: '', command_prefix: [])
-    results={}
-    com = [ZfsMgmt.global_options[:zfs_binary], 'get', '-Hp', properties.join(','), '-t', types.join(','), zfs]
+  def self.zfsget(properties: ["all"], types: ["filesystem", "volume"], zfs: "", command_prefix: [])
+    results = {}
+    com = [ZfsMgmt.global_options[:zfs_binary], "get", "-Hp", properties.join(","), "-t", types.join(","), zfs]
     so = run_zfs_read_command(com, zfs: zfs, command_prefix: command_prefix)
     so.split("\n").each do |line|
       params = line.split("\t")
       unless results.has_key?(params[0])
         results[params[0]] = {}
       end
-      if params[2] != '-'
-        if $properties_xlate.has_key?(params[1])
-          results[params[0]][params[1]] = $properties_xlate[params[1]].call(params[2])
+      if params[2] != "-"
+        results[params[0]][params[1]] = if PROPERTIES_XLATE.has_key?(params[1])
+          PROPERTIES_XLATE[params[1]].call(params[2])
         else
-          results[params[0]][params[1]] = params[2]
+          params[2]
         end
       end
-      if params[3] != '-'
+      if params[3] != "-"
         results[params[0]]["#{params[1]}@source"] = params[3]
       end
     end
-    return results
+    results
   end
 
-  def self.zfs_list_datasets(zfs:, types: ['filesystem', 'volume'], recursive: true, command_prefix: [])
+  def self.zfs_list_datasets(zfs:, types: ["filesystem", "volume"], recursive: true, command_prefix: [])
     results = {}
-    com = [ZfsMgmt.global_options[:zfs_binary], 'list', '-H', '-o', 'name,type', '-t', types.join(',')]
-    com.push('-r') if recursive
+    com = [ZfsMgmt.global_options[:zfs_binary], "list", "-H", "-o", "name,type", "-t", types.join(",")]
+    com.push("-r") if recursive
     com.push(zfs)
     so = run_zfs_read_command(com, zfs: zfs, command_prefix: command_prefix)
     so.split("\n").each do |line|
@@ -564,44 +567,47 @@ module ZfsMgmt
 
     raw_props.each do |k, v|
       k_str = k.to_s
-      next unless k_str.start_with?('zfsmgmt:')
-      next if k_str.end_with?('@source')
+      next unless k_str.start_with?("zfsmgmt:")
+      next if k_str.end_with?("@source")
 
       inherited[k_str] = v.respond_to?(:dup) ? v.dup : v
       src_key = "#{k_str}@source"
       src_val = raw_props[src_key]
-      inherited[src_key] = (src_val == 'local' || src_val.nil?) ? "inherited from #{source_name}" : src_val
+      inherited[src_key] = (src_val == "local" || src_val.nil?) ? "inherited from #{source_name}" : src_val
     end
     inherited
   end
 
   def self.inherited_local_props_for(dataset_name, local_datasets, fallback_zfs = nil)
-    parts = dataset_name.to_s.split('/')
+    parts = dataset_name.to_s.split("/")
     (parts.length - 1).downto(1) do |len|
-      ancestor = parts[0...len].join('/')
-      next unless local_datasets && local_datasets.key?(ancestor)
+      ancestor = parts[0...len].join("/")
+      next unless local_datasets&.key?(ancestor)
 
       return extract_inherited_props(ancestor, local_datasets[ancestor])
     end
     fallback_zfs ? fallback_zfs.inherited_zfs_props : {}
   end
+
   def self.local_epoch_to_datetime(e)
-    return Time.at(e).to_datetime
+    Time.at(e).to_datetime
   end
-  def self.find_saved_reason(saved,snap)
+
+  def self.find_saved_reason(saved, snap)
     results = {}
-    $date_patterns.each do |d,dk|
+    DATE_PATTERNS.each do |d, dk|
       if saved.has_key?(d)
-        saved[d].each do |k,s|
+        saved[d].each do |k, s|
           if snap == s
-            results[d]=k
+            results[d] = k
             break
           end
         end
       end
     end
-    return [results['hourly'],results['daily'],results['weekly'],results['monthly'],results['yearly']]
+    [results["hourly"], results["daily"], results["weekly"], results["monthly"], results["yearly"]]
   end
+
   def self.snapshot_destroy_policy(zfs, props = nil, snaps = nil)
     if zfs.is_a?(ZfsMgmt::Zfs)
       zfs_obj = zfs
@@ -614,96 +620,97 @@ module ZfsMgmt
     if zfs_obj.minage
       minage = timespec_to_seconds(zfs_obj.minage)
     end
-    strategy = 'oldest'
-    if zfs_obj.strategy == 'youngest'
-      strategy = 'youngest'
+    strategy = "oldest"
+    if zfs_obj.strategy == "youngest"
+      strategy = "youngest"
     end
-    sorted = snaps.keys.sort { |a,b| snaps[b]['creation'] <=> snaps[a]['creation'] }
-    
+    sorted = snaps.keys.sort { |a, b| snaps[b]["creation"] <=> snaps[a]["creation"] }
+
     counters = policy_parser(zfs_obj.policy)
-    $logger.debug(counters)
+    ZfsMgmt.logger.debug(counters)
     saved = {}
 
     # set the counters variable to track the number of saved daily/hourly/etc. snapshots
-    $date_patterns.each do |d,p|
+    DATE_PATTERNS.each do |d, p|
       saved[d] = {}
     end
 
     sorted.each do |snap_name|
-      if zfs_obj.ignoresnaps and /#{zfs_obj.ignoresnaps}/ =~ snap_name.split('@')[1]
-        $logger.debug("skipping #{snap_name} because it matches ignoresnaps pattern: #{zfs_obj.ignoresnaps}")
+      if zfs_obj.ignoresnaps && /#{zfs_obj.ignoresnaps}/ =~ snap_name.split("@")[1]
+        ZfsMgmt.logger.debug("skipping #{snap_name} because it matches ignoresnaps pattern: #{zfs_obj.ignoresnaps}")
         next
       end
-      if zfs_obj.matchsnaps and not /#{zfs_obj.matchsnaps}/ =~ snap_name.split('@')[1]
-        $logger.debug("skipping #{snap_name} because it does not match matchsnaps pattern: #{zfs_obj.matchsnaps}")
+      if zfs_obj.matchsnaps && /#{zfs_obj.matchsnaps}/ !~ snap_name.split("@")[1]
+        ZfsMgmt.logger.debug("skipping #{snap_name} because it does not match matchsnaps pattern: #{zfs_obj.matchsnaps}")
         next
       end
-      snaptime = local_epoch_to_datetime(snaps[snap_name]['creation'])
-      $date_patterns.each do |d,p|
+      snaptime = local_epoch_to_datetime(snaps[snap_name]["creation"])
+      DATE_PATTERNS.each do |d, p|
         pat = snaptime.strftime(p)
         if saved[d].has_key?(pat)
-          if zfs_obj.prefersnaps and /#{zfs_obj.prefersnaps}/ !~ saved[d][pat].split('@')[1] and /#{zfs_obj.prefersnaps}/ =~ snap_name.split('@')[1]
-            $logger.debug("updating the saved snapshot, we prefer this one: \"#{pat}\" to #{snap_name} at #{snaptime}")
+          if zfs_obj.prefersnaps && /#{zfs_obj.prefersnaps}/ !~ saved[d][pat].split("@")[1] && /#{zfs_obj.prefersnaps}/ =~ snap_name.split("@")[1]
+            ZfsMgmt.logger.debug("updating the saved snapshot, we prefer this one: \"#{pat}\" to #{snap_name} at #{snaptime}")
             saved[d][pat] = snap_name
-          elsif strategy == 'oldest' and ( not zfs_obj.prefersnaps or /#{zfs_obj.prefersnaps}/ =~ snap_name.split('@')[1] )
+          elsif (strategy == "oldest") && (!zfs_obj.prefersnaps || /#{zfs_obj.prefersnaps}/ =~ snap_name.split("@")[1])
             # update the existing current save snapshot for this timeframe
-            $logger.debug("updating the saved snapshot for \"#{pat}\" to #{snap_name} at #{snaptime}")
+            ZfsMgmt.logger.debug("updating the saved snapshot for \"#{pat}\" to #{snap_name} at #{snaptime}")
             saved[d][pat] = snap_name
           else
-            $logger.debug("not updating the saved snapshot for \"#{pat}\" to #{snap_name} at #{snaptime}, we have a younger snap")
+            ZfsMgmt.logger.debug("not updating the saved snapshot for \"#{pat}\" to #{snap_name} at #{snaptime}, we have a younger snap")
           end
         elsif counters[d] > 0
           # new pattern, and we want to save more snaps of this type
-          $logger.debug("new pattern \"#{pat}\" n#{counters[d]} #{d} snapshot, saving #{snap_name} at #{snaptime}")
+          ZfsMgmt.logger.debug("new pattern \"#{pat}\" n#{counters[d]} #{d} snapshot, saving #{snap_name} at #{snaptime}")
           counters[d] -= 1
           saved[d][pat] = snap_name
         end
       end
     end
-    
+
     # create a list of unique saved snap shots
     saved_snaps = []
-    saved.each do |d,saved|
-      saved_snaps += saved.values()
+    saved.each do |d, saved|
+      saved_snaps += saved.values
     end
     saved_snaps = saved_snaps.sort.uniq
-    
+
     # delete everything not in the list of saved snapshots
     deleteme = sorted - saved_snaps
     deleteme = deleteme.select { |snap|
-      if zfs_obj.ignoresnaps and /#{zfs_obj.ignoresnaps}/ =~ snap.split('@')[1]
-        $logger.debug("skipping #{snap} because it matches ignoresnaps pattern: #{zfs_obj.ignoresnaps}")
+      if zfs_obj.ignoresnaps && /#{zfs_obj.ignoresnaps}/ =~ snap.split("@")[1]
+        ZfsMgmt.logger.debug("skipping #{snap} because it matches ignoresnaps pattern: #{zfs_obj.ignoresnaps}")
         false
-      elsif minage > 0 and Time.at(snaps[snap]['creation'] + minage) > Time.now()
-        $logger.debug("skipping due to minage: #{snap} #{local_epoch_to_datetime(snaps[snap]['creation']).strftime('%F %T')}")
+      elsif (minage > 0) && (Time.at(snaps[snap]["creation"] + minage) > Time.now)
+        ZfsMgmt.logger.debug("skipping due to minage: #{snap} #{local_epoch_to_datetime(snaps[snap]["creation"]).strftime("%F %T")}")
         false
       elsif snap == sorted[0] # the very newest snap
-        $logger.debug("skipping due to newest: #{snap} #{local_epoch_to_datetime(snaps[snap]['creation']).strftime('%F %T')}")
+        ZfsMgmt.logger.debug("skipping due to newest: #{snap} #{local_epoch_to_datetime(snaps[snap]["creation"]).strftime("%F %T")}")
         false
       else
         true
       end
     }
-    return saved,saved_snaps,deleteme
+    [saved, saved_snaps, deleteme]
   end
+
   def self.dataset_matches_property_match?(zfs, merged_props, property_match)
     property_match.each do |k, v|
-      matched = if k.to_s.start_with?('zfsmgmt:')
-                  key_comp?(merged_props, k, v)
-                else
-                  attr_name = case k.to_sym
-                              when :send then :send_enabled
-                              when :recv then :recv_enabled
-                              else k.to_sym
-                              end
-                  match_value?(zfs.public_send(attr_name), v)
-                end
+      matched = if k.to_s.start_with?("zfsmgmt:")
+        key_comp?(merged_props, k, v)
+      else
+        attr_name = case k.to_sym
+        when :send then :send_enabled
+        when :recv then :recv_enabled
+        else k.to_sym
+        end
+        match_value?(zfs.public_send(attr_name), v)
+      end
       return false unless matched
     end
     true
   end
 
-  def self.zfs_managed_list(filter: '.+', properties: ['all'], property_match: { manage: true }, include_config_only: false, local_datasets: nil)
+  def self.zfs_managed_list(filter: ".+", properties: ["all"], property_match: {manage: true}, include_config_only: false, local_datasets: nil)
     zfss = []
     seen = {}
     datasets = local_datasets.nil? ? zfsget(properties: properties) : local_datasets
@@ -731,132 +738,138 @@ module ZfsMgmt
     end
     zfss
   end
-  def self.snapshot_policy(filter: '.+', show_destroy: false)
+
+  def self.snapshot_policy(filter: ".+", show_destroy: false)
     zfs_managed_list(filter: filter).each do |zfs|
       unless zfs.policy
-        $logger.error("zfs_mgmt is configured to manage #{zfs.name}, but there is no policy configuration in zfsmgmt:policy, skipping")
+        ZfsMgmt.logger.error("zfs_mgmt is configured to manage #{zfs.name}, but there is no policy configuration in zfsmgmt:policy, skipping")
         next # zfs
       end
 
       snaps = zfs.snapshots
       if snaps.empty?
-        $logger.debug("not processing #{zfs.name} as there are no snapshots")
+        ZfsMgmt.logger.debug("not processing #{zfs.name} as there are no snapshots")
         next
       end
 
       begin
         # call the function that decides who to save and who to delete
-        (saved,saved_snaps,deleteme) = snapshot_destroy_policy(zfs)
+        (saved, saved_snaps, deleteme) = snapshot_destroy_policy(zfs)
       rescue ArgumentError
-        $logger.error("zfs_mgmt is configured to manage #{zfs.name}, but there is no valid policy configuration, skipping")
+        ZfsMgmt.logger.error("zfs_mgmt is configured to manage #{zfs.name}, but there is no valid policy configuration, skipping")
         next
       end
 
       snaps_to_show = show_destroy ? (saved_snaps + deleteme).uniq : saved_snaps
 
       if snaps_to_show.length == 0
-        $logger.info("no snapshots marked as saved by policy for #{zfs.name}")
+        ZfsMgmt.logger.info("no snapshots marked as saved by policy for #{zfs.name}")
         next
       end
       # print a table of saved snapshots with the reasons it is being saved
       table = Text::Table.new
-      table.head = [zfs.name,'creation','hourly','daily','weekly','monthly','yearly']
+      table.head = [zfs.name, "creation", "hourly", "daily", "weekly", "monthly", "yearly"]
       table.rows = []
-      snaps_to_show.sort { |a,b| snaps[b]['creation'] <=> snaps[a]['creation'] }.each do |snap|
-        table.rows << [snap.split('@')[1],local_epoch_to_datetime(snaps[snap]['creation'])] + find_saved_reason(saved,snap)
+      snaps_to_show.sort { |a, b| snaps[b]["creation"] <=> snaps[a]["creation"] }.each do |snap|
+        table.rows << [snap.split("@")[1], local_epoch_to_datetime(snaps[snap]["creation"])] + find_saved_reason(saved, snap)
       end
-      print table.to_s
+      print table
     end
   end
-  def self.snapshot_destroy(noop: false, verbose: false, filter: '.+')
+
+  def self.snapshot_destroy(noop: false, verbose: false, filter: ".+")
     zfs_managed_list(filter: filter).each do |zfs|
       unless zfs.policy
-        $logger.error("zfs_mgmt is configured to manage #{zfs.name}, but there is no policy configuration in zfsmgmt:policy, skipping")
+        ZfsMgmt.logger.error("zfs_mgmt is configured to manage #{zfs.name}, but there is no policy configuration in zfsmgmt:policy, skipping")
         next # zfs
       end
 
       snaps = zfs.snapshots
       if snaps.empty?
-        $logger.debug("not processing #{zfs.name} as there are no snapshots")
+        ZfsMgmt.logger.debug("not processing #{zfs.name} as there are no snapshots")
         next
       end
 
       begin
         # call the function that decides who to save and who to delete
-        (saved,saved_snaps,deleteme) = snapshot_destroy_policy(zfs)
+        (_, _, deleteme) = snapshot_destroy_policy(zfs)
       rescue ArgumentError
-        $logger.error("zfs_mgmt is configured to manage #{zfs.name}, but there is no valid policy configuration, skipping")
+        ZfsMgmt.logger.error("zfs_mgmt is configured to manage #{zfs.name}, but there is no valid policy configuration, skipping")
         next
       end
-    
-      $logger.info("deleting #{deleteme.length} snapshots for #{zfs.name}")
+
+      ZfsMgmt.logger.info("deleting #{deleteme.length} snapshots for #{zfs.name}")
       deleteme.reverse! # oldest first for removal
       deleteme.each do |snap_name|
-        $logger.debug("delete: #{snap_name} #{local_epoch_to_datetime(snaps[snap_name]['creation']).strftime('%F %T')}")
+        ZfsMgmt.logger.debug("delete: #{snap_name} #{local_epoch_to_datetime(snaps[snap_name]["creation"]).strftime("%F %T")}")
       end
 
-      com_base = [ZfsMgmt.global_options[:zfs_binary], 'destroy']
-      com_base.push('-d') if deleteme.length > 0 # why?
-      com_base.push('-n') if noop
-      com_base.push('-v') if verbose
+      com_base = [ZfsMgmt.global_options[:zfs_binary], "destroy"]
+      com_base.push("-d") if deleteme.length > 0 # why?
+      com_base.push("-n") if noop
+      com_base.push("-v") if verbose
       while deleteme.length > 0
-        for i in 0..(deleteme.length - 1) do
+        (0..(deleteme.length - 1)).each do |i|
           max = deleteme.length - 1 - i
-          $logger.debug("attempting to remove snaps 0 through #{max} out of #{deleteme.length} snapshots")
-          bigarg = "#{zfs.name}@#{deleteme[0..max].map { |s| s.split('@')[1] }.join(',')}"
+          ZfsMgmt.logger.debug("attempting to remove snaps 0 through #{max} out of #{deleteme.length} snapshots")
+          bigarg = "#{zfs.name}@#{deleteme[0..max].map { |s| s.split("@")[1] }.join(",")}"
           com = com_base + [bigarg]
-          $logger.debug("size of bigarg: #{bigarg.length} size of com: #{com.length}")
-          if bigarg.length >= 131072 or com.length >= (2097152-10000)
+          ZfsMgmt.logger.debug("size of bigarg: #{bigarg.length} size of com: #{com.length}")
+          if (bigarg.length >= 131072) || (com.length >= (2097152 - 10000))
             next
           end
-          deleteme = deleteme - deleteme[0..max]
+          deleteme -= deleteme[0..max]
           system_com(com) # pass -n, always run the command though
           break
         end
       end
     end
   end
+
   # parse a policy string into a hash of integers
   def self.policy_parser(str)
     res = {}
-    $date_patterns.keys.each do |tf|
-      res[tf]=0
+    DATE_PATTERNS.keys.each do |tf|
+      res[tf] = 0
     end
-    p = str.scan(/\d+[#{$time_pattern_map.keys.join('')}]/i)
+    p = str.scan(/\d+[#{TIME_PATTERN_MAP.keys.join("")}]/i)
     unless p.length > 0
       raise ArgumentError.new("unable to parse the policy configuration #{str}")
     end
     p.each do |pi|
-      scn = /(\d+)([#{$time_pattern_map.keys.join('')}])/i.match(pi)
-      res[$time_pattern_map[scn[2].downcase]] = scn[1].to_i
+      scn = /(\d+)([#{TIME_PATTERN_MAP.keys.join("")}])/i.match(pi)
+      res[TIME_PATTERN_MAP[scn[2].downcase]] = scn[1].to_i
     end
     res
   end
+
   # snapshot all filesystems configured for snapshotting
-  def self.snapshot_create(noop: false, filter: '.+')
+  def self.snapshot_create(noop: false, filter: ".+")
     dt = DateTime.now
-    zfs_managed_list(filter: filter, property_match: { snapshot: true }).each do |zfs|
+    zfs_managed_list(filter: filter, property_match: {snapshot: true}).each do |zfs|
       next unless zfs.snapshot
 
-      prefix = zfs.snap_prefix || 'zfsmgmt'
-      ts = zfs.snap_timestamp || '%FT%T%z'
-      com = [global_options['zfs_binary'] || global_options[:zfs_binary], 'snapshot']
-      com.push('-r') if zfs.snapshot_recursive
-      com.push("#{zfs.name}@#{[prefix,dt.strftime(ts)].join('-')}")
-      system_com(com,noop)
+      prefix = zfs.snap_prefix || "zfsmgmt"
+      ts = zfs.snap_timestamp || "%FT%T%z"
+      com = [global_options["zfs_binary"] || global_options[:zfs_binary], "snapshot"]
+      com.push("-r") if zfs.snapshot_recursive
+      com.push("#{zfs.name}@#{[prefix, dt.strftime(ts)].join("-")}")
+      system_com(com, noop)
     end
   end
+
   def self.system_com(com, noop = false)
-    comstr = com.join(' ')
-    $logger.info(comstr)
+    comstr = com.join(" ")
+    ZfsMgmt.logger.info(comstr)
     unless noop
       system(comstr)
       unless $?.success?
-        $logger.error("command failed: #{$?.exitstatus}")
+        ZfsMgmt.logger.error("command failed: #{$?.exitstatus}")
       end
-      return $?
+      $?
     end
   end
+
   def self.zfs_send(options, zfs, props = nil, snaps = nil)
     if zfs.is_a?(ZfsMgmt::Zfs)
       zfs_obj = zfs
@@ -865,16 +878,16 @@ module ZfsMgmt
       zfs_obj = build_zfs_from_props(zfs, props)
     end
     zfs_name = zfs_obj.name
-    sorted = snaps.keys.sort { |a,b| snaps[a]['creation'] <=> snaps[b]['creation'] }
+    sorted = snaps.keys.sort { |a, b| snaps[a]["creation"] <=> snaps[b]["creation"] }
     discard_first = recv_discard_first?(options, zfs_obj)
     entries = zfs_obj.destination_entries
     if entries.empty?
-      $logger.error("fatal error: unable to determine destination path for #{zfs_name}")
+      ZfsMgmt.logger.error("fatal error: unable to determine destination path for #{zfs_name}")
       exit(1)
     end
-    opt_remote = options.key?(:remote) ? options[:remote] : options['remote']
+    opt_remote = options.key?(:remote) ? options[:remote] : options["remote"]
     opt_remote = nil if opt_remote.respond_to?(:empty?) && opt_remote.empty?
-    warn_deprecated_remote('CLI --remote') if opt_remote
+    warn_deprecated_remote("CLI --remote") if opt_remote
 
     entries.each do |entry|
       zfs_send_to_destination(options, zfs_obj, snaps, sorted, entry, discard_first: discard_first, opt_remote: opt_remote)
@@ -888,7 +901,7 @@ module ZfsMgmt
     _, destination_path = parse_destination(raw_destination)
     _, recv_target = parse_destination(raw_recv_target)
     if destination_path.nil? || destination_path.empty?
-      $logger.error("fatal error: unable to determine destination path for #{zfs_name}")
+      ZfsMgmt.logger.error("fatal error: unable to determine destination path for #{zfs_name}")
       return
     end
     entry_remote = entry[:explicit_remote] || opt_remote || zfs_obj.remote
@@ -897,32 +910,32 @@ module ZfsMgmt
     state_destination = format_destination(entry_remote, destination_path)
 
     zfs_transfer(options,
-                 zfs_obj,
-                 send_dataset: zfs_name,
-                 send_snaps: snaps,
-                 recv_dataset: destination_path,
-                 recv_target: recv_target,
-                 send_prefix: [],
-                 recv_prefix: cmd_prefix,
-                 state_source: zfs_name,
-                 state_destination: state_destination,
-                 operation: nil)
+      zfs_obj,
+      send_dataset: zfs_name,
+      send_snaps: snaps,
+      recv_dataset: destination_path,
+      recv_target: recv_target,
+      send_prefix: [],
+      recv_prefix: cmd_prefix,
+      state_source: zfs_name,
+      state_destination: state_destination,
+      operation: nil)
   end
 
   def self.zfs_recv(options, zfs, props = nil, source_snaps = nil)
-    if zfs.is_a?(ZfsMgmt::Zfs)
-      zfs_obj = zfs
+    zfs_obj = if zfs.is_a?(ZfsMgmt::Zfs)
+      zfs
     else
-      zfs_obj = build_zfs_from_props(zfs, props)
+      build_zfs_from_props(zfs, props)
     end
     zfs_name = zfs_obj.name
     if zfs_obj.source.nil? || zfs_obj.source.to_s.empty?
-      $logger.error("fatal error: unable to determine source path for #{zfs_name}")
+      ZfsMgmt.logger.error("fatal error: unable to determine source path for #{zfs_name}")
       return
     end
     source_remote, source_path = parse_destination(zfs_obj.source)
     if source_path.nil? || source_path.empty?
-      $logger.error("fatal error: unable to determine source path for #{zfs_name}")
+      ZfsMgmt.logger.error("fatal error: unable to determine source path for #{zfs_name}")
       return
     end
     send_prefix = source_remote ? ssh_command_prefix(source_remote, resolve_ssh_config(zfs_obj)) : []
@@ -931,51 +944,51 @@ module ZfsMgmt
     if source_snaps.nil?
       begin
         source_snaps = zfsget(zfs: source_path,
-                              types: ['snapshot'],
-                              command_prefix: send_prefix,
-                              properties: ['creation', 'userrefs'])
+          types: ["snapshot"],
+          command_prefix: send_prefix,
+          properties: ["creation", "userrefs"])
       rescue ZfsGetError
-        $logger.error("unable to get source snapshot information for #{source_path}")
+        ZfsMgmt.logger.error("unable to get source snapshot information for #{source_path}")
         return
       end
     end
     if source_snaps.nil? || source_snaps.empty?
-      $logger.debug("not processing #{zfs_name} as there are no source snapshots")
+      ZfsMgmt.logger.debug("not processing #{zfs_name} as there are no source snapshots")
       return
     end
 
     discard_first = recv_discard_first?(options, zfs_obj)
     recv_target = zfs_name
-    if discard_first && source_path.include?('/')
-      stripped = source_path.split('/', 2).last
+    if discard_first && source_path.include?("/")
+      stripped = source_path.split("/", 2).last
       if stripped && !stripped.empty? && zfs_name.end_with?("/#{stripped}")
         recv_target = zfs_name[0..-(stripped.length + 2)]
       end
     end
 
     zfs_transfer(options,
-                 zfs_obj,
-                 send_dataset: source_path,
-                 send_snaps: source_snaps,
-                 recv_dataset: zfs_name,
-                 recv_target: recv_target,
-                 send_prefix: send_prefix,
-                 recv_prefix: [],
-                 state_source: state_source,
-                 state_destination: zfs_name,
-                 operation: 'recv')
+      zfs_obj,
+      send_dataset: source_path,
+      send_snaps: source_snaps,
+      recv_dataset: zfs_name,
+      recv_target: recv_target,
+      send_prefix: send_prefix,
+      recv_prefix: [],
+      state_source: state_source,
+      state_destination: zfs_name,
+      operation: "recv")
   end
 
   def self.hold_enabled?(options, props = nil)
     opts = options || {}
-    ['hold', :hold].each do |k|
+    ["hold", :hold].each do |k|
       return opts[k] if key_comp?(opts, k, [true, false])
     end
     if props.is_a?(ZfsMgmt::Zfs)
       return props.hold if props.config_merged?
       if config
         cfg_props = config.zfs_props_for(props.name)
-        return prop_on?(cfg_props['zfsmgmt:hold']) if cfg_props.key?('zfsmgmt:hold')
+        return prop_on?(cfg_props["zfsmgmt:hold"]) if cfg_props.key?("zfsmgmt:hold")
         return config.hold unless config.hold.nil?
       end
       return props.hold == true
@@ -983,14 +996,14 @@ module ZfsMgmt
     if config && !config.hold.nil?
       return config.hold
     end
-    return true if props.is_a?(Hash) && key_comp?(props, 'zfsmgmt:hold', method(:prop_on?))
+    return true if props.is_a?(Hash) && key_comp?(props, "zfsmgmt:hold", method(:prop_on?))
 
     false
   end
 
   def self.resolve_hold_tag(options, props = nil)
     opts = options || {}
-    ['hold_tag', :hold_tag].each do |k|
+    ["hold_tag", :hold_tag].each do |k|
       val = opts[k]
       return val if val && !val.to_s.empty?
     end
@@ -1000,16 +1013,16 @@ module ZfsMgmt
       end
       if config
         cfg_props = config.zfs_props_for(props.name)
-        return cfg_props['zfsmgmt:hold_tag'] if cfg_props.key?('zfsmgmt:hold_tag') && !cfg_props['zfsmgmt:hold_tag'].to_s.empty?
+        return cfg_props["zfsmgmt:hold_tag"] if cfg_props.key?("zfsmgmt:hold_tag") && !cfg_props["zfsmgmt:hold_tag"].to_s.empty?
         return config.hold_tag if config.hold_tag && !config.hold_tag.to_s.empty?
       end
       return (props.hold_tag && !props.hold_tag.to_s.empty?) ? props.hold_tag : DEFAULT_HOLD_TAG
     end
-    if config && config.hold_tag && !config.hold_tag.to_s.empty?
+    if config&.hold_tag && !config.hold_tag.to_s.empty?
       return config.hold_tag
     end
-    if props.is_a?(Hash) && props['zfsmgmt:hold_tag'] && !props['zfsmgmt:hold_tag'].to_s.empty?
-      return props['zfsmgmt:hold_tag']
+    if props.is_a?(Hash) && props["zfsmgmt:hold_tag"] && !props["zfsmgmt:hold_tag"].to_s.empty?
+      return props["zfsmgmt:hold_tag"]
     end
 
     DEFAULT_HOLD_TAG
@@ -1020,15 +1033,15 @@ module ZfsMgmt
   end
 
   def self.effective_hold_tag(base_tag, operation:, state_destination:, recv_dataset:)
-    op = (operation == 'recv') ? 'recv' : 'send'
-    host = if op == 'recv'
-             local_hostname
-           else
-             remote, = parse_destination(state_destination)
-             remote && !remote.empty? ? remote.split('@', 2).last : 'local'
-           end
+    op = (operation == "recv") ? "recv" : "send"
+    host = if op == "recv"
+      local_hostname
+    else
+      remote, = parse_destination(state_destination)
+      (remote && !remote.empty?) ? remote.split("@", 2).last : "local"
+    end
     raw_tag = "#{base_tag}:#{op}:#{host}:#{recv_dataset}"
-    sanitized = raw_tag.gsub(/[^A-Za-z0-9._:\/-]/, '_')
+    sanitized = raw_tag.gsub(/[^A-Za-z0-9._:\/-]/, "_")
     return sanitized if sanitized.bytesize <= MAX_HOLD_TAG_LENGTH
 
     digest = Digest::SHA256.hexdigest(sanitized)[0, 16]
@@ -1037,7 +1050,7 @@ module ZfsMgmt
 
   def self.send_replicate?(options, zfs_obj)
     opts = options || {}
-    ['replicate', :replicate].each do |k|
+    ["replicate", :replicate].each do |k|
       return opts[k] if key_comp?(opts, k, [true, false])
     end
     zfs_obj.send_replicate == true
@@ -1045,7 +1058,7 @@ module ZfsMgmt
 
   def self.send_holds?(options, zfs_obj)
     opts = options || {}
-    ['holds', :holds].each do |k|
+    ["holds", :holds].each do |k|
       return opts[k] if key_comp?(opts, k, [true, false])
     end
     zfs_obj.send_holds == true
@@ -1053,36 +1066,36 @@ module ZfsMgmt
 
   def self.transfer_noop?(options, zfs_obj)
     opts = options || {}
-    ['noop', :noop].each do |k|
+    ["noop", :noop].each do |k|
       return opts[k] if key_comp?(opts, k, [true, false])
     end
     zfs_obj.recv_noop == true
   end
 
   def self.ensure_snapshot_hold(hold_tag, snapshot, snap_info: nil, recursive: false, command_prefix: [])
-    unless snap_info.is_a?(Hash) && snap_info.key?('userrefs') && snap_info['userrefs'].to_i == 0
+    unless snap_info.is_a?(Hash) && snap_info.key?("userrefs") && snap_info["userrefs"].to_i == 0
       existing_holds = zfs_holds(snapshot, recursive: recursive, command_prefix: command_prefix)
       return [true, false] if existing_holds.include?(hold_tag)
     end
 
     zfs_hold(hold_tag, snapshot, recursive: recursive, command_prefix: command_prefix)
     if snap_info.is_a?(Hash) && !snap_info.frozen?
-      snap_info['userrefs'] = snap_info['userrefs'].to_i + 1
+      snap_info["userrefs"] = snap_info["userrefs"].to_i + 1
     end
     [true, true]
-  rescue StandardError => e
-    $logger.error("unable to ensure hold #{hold_tag} on #{snapshot}: #{e.message}")
+  rescue => e
+    ZfsMgmt.logger.error("unable to ensure hold #{hold_tag} on #{snapshot}: #{e.message}")
     [false, false]
   end
 
   def self.safe_zfs_release(hold_tag, snapshot, snap_info: nil, recursive: false, command_prefix: [])
     zfs_release(hold_tag, snapshot, recursive: recursive, command_prefix: command_prefix)
-    if snap_info.is_a?(Hash) && !snap_info.frozen? && snap_info.key?('userrefs')
-      snap_info['userrefs'] = [snap_info['userrefs'].to_i - 1, 0].max
+    if snap_info.is_a?(Hash) && !snap_info.frozen? && snap_info.key?("userrefs")
+      snap_info["userrefs"] = [snap_info["userrefs"].to_i - 1, 0].max
     end
     true
-  rescue StandardError => e
-    $logger.error("unable to release hold #{hold_tag} on #{snapshot}: #{e.message}")
+  rescue => e
+    ZfsMgmt.logger.error("unable to release hold #{hold_tag} on #{snapshot}: #{e.message}")
     false
   end
 
@@ -1091,12 +1104,12 @@ module ZfsMgmt
 
     snaps.each do |snap, info|
       next if snap == keep_snapshot
-      next if info.is_a?(Hash) && info.key?('userrefs') && info['userrefs'].to_i == 0
+      next if info.is_a?(Hash) && info.key?("userrefs") && info["userrefs"].to_i == 0
 
       begin
         holds = zfs_holds(snap, recursive: recursive, command_prefix: command_prefix)
-      rescue StandardError => e
-        $logger.error("unable to inspect holds on #{snap}: #{e.message}")
+      rescue => e
+        ZfsMgmt.logger.error("unable to inspect holds on #{snap}: #{e.message}")
         next
       end
       next unless holds.include?(hold_tag)
@@ -1116,11 +1129,11 @@ module ZfsMgmt
     release_stale_holds(hold_tag, recv_snaps, keep_snapshot: recv_snap, recursive: recursive, command_prefix: recv_prefix)
   end
 
-  def self.zfs_transfer(options, zfs_obj, send_dataset:, send_snaps:, recv_dataset:, recv_target:, send_prefix: [], recv_prefix: [], state_source:, state_destination:, operation: nil)
-    sorted = send_snaps.keys.sort { |a, b| send_snaps[a]['creation'] <=> send_snaps[b]['creation'] }
-    local_recv_only = (operation == 'recv' && recv_prefix.empty?)
+  def self.zfs_transfer(options, zfs_obj, send_dataset:, send_snaps:, recv_dataset:, recv_target:, state_source:, state_destination:, send_prefix: [], recv_prefix: [], operation: nil)
+    sorted = send_snaps.keys.sort { |a, b| send_snaps[a]["creation"] <=> send_snaps[b]["creation"] }
+    local_recv_only = operation == "recv" && recv_prefix.empty?
     if hold_enabled?(options, zfs_obj) && send_holds?(options, zfs_obj)
-      $logger.error("#{send_dataset}: hold and send_holds cannot both be enabled, skipping")
+      ZfsMgmt.logger.error("#{send_dataset}: hold and send_holds cannot both be enabled, skipping")
       return
     end
     manage_holds = hold_enabled?(options, zfs_obj) && !transfer_noop?(options, zfs_obj)
@@ -1130,31 +1143,31 @@ module ZfsMgmt
     holds_reconciled_for_newest = false
 
     # does the receiving zfs already exist?
-    recv_zfs_state = ''
+    recv_zfs_state = ""
     begin
       recv_zfs = zfsget(zfs: recv_dataset,
-                        command_prefix: recv_prefix)
+        command_prefix: recv_prefix)
     rescue ZfsDatasetNotFoundError
-      $logger.debug("recv filesystem doesn't exist: #{recv_dataset}")
-      recv_zfs_state = 'missing'
+      ZfsMgmt.logger.debug("recv filesystem doesn't exist: #{recv_dataset}")
+      recv_zfs_state = "missing"
     rescue ZfsGetError
-      $logger.error(local_recv_only ? "unable to check local filesystem #{recv_dataset}" : "unable to check remote filesystem #{recv_dataset}")
+      ZfsMgmt.logger.error(local_recv_only ? "unable to check local filesystem #{recv_dataset}" : "unable to check remote filesystem #{recv_dataset}")
       return
     else
-      if zfs_obj.type.nil? && recv_zfs[recv_dataset] && %w[filesystem volume].include?(recv_zfs[recv_dataset]['type'])
-        zfs_obj.type = recv_zfs[recv_dataset]['type']
+      if zfs_obj.type.nil? && recv_zfs[recv_dataset] && %w[filesystem volume].include?(recv_zfs[recv_dataset]["type"])
+        zfs_obj.type = recv_zfs[recv_dataset]["type"]
       end
-      if recv_zfs[recv_dataset].has_key?('receive_resume_token')
-        recv_zfs_state = recv_zfs[recv_dataset]['receive_resume_token']
+      recv_zfs_state = if recv_zfs[recv_dataset].has_key?("receive_resume_token")
+        recv_zfs[recv_dataset]["receive_resume_token"]
       else
-        recv_zfs_state = 'present'
+        "present"
       end
     end
 
-    if recv_zfs_state == 'missing'
+    if recv_zfs_state == "missing"
       # the zfs does not exist, send initial (oldest?) snapshot
       source = sorted[0]
-      if options[:initial_snapshot] == 'newest' or replicating
+      if (options[:initial_snapshot] == "newest") || replicating
         source = sorted[-1]
       end
       placed_send_hold = false
@@ -1166,7 +1179,7 @@ module ZfsMgmt
       com = build_transfer_command(options, zfs_obj, raw_send_cmd: raw_send_cmd, recv_target: recv_target, send_prefix: send_prefix, recv_prefix: recv_prefix)
       status = system_com(com)
       record_send_state(state_source, status, destination: state_destination, operation: operation) unless options[:noop]
-      unless status && status.success?
+      unless status&.success?
         if manage_holds && placed_send_hold
           safe_zfs_release(hold_tag, source, snap_info: send_snaps[source], recursive: replicating, command_prefix: send_prefix)
         end
@@ -1181,13 +1194,13 @@ module ZfsMgmt
         end
       end
 
-    elsif recv_zfs_state != 'present'
+    elsif recv_zfs_state != "present"
       # should be resumable!
       raw_send_cmd = zfs_send_resume_args(options, recv_zfs_state)
       com = build_transfer_command(options, zfs_obj, raw_send_cmd: raw_send_cmd, recv_target: recv_target, send_prefix: send_prefix, recv_prefix: recv_prefix)
       status = system_com(com)
       record_send_state(state_source, status, destination: state_destination, operation: operation) unless options[:noop]
-      unless status && status.success?
+      unless status&.success?
         return
       end
     end
@@ -1195,87 +1208,95 @@ module ZfsMgmt
     # the zfs already exists, so update with incremental
     begin
       recv_snaps = zfsget(zfs: recv_dataset,
-                          types: ['snapshot'],
-                          command_prefix: recv_prefix,
-                          properties: ['creation', 'userrefs'])
+        types: ["snapshot"],
+        command_prefix: recv_prefix,
+        properties: ["creation", "userrefs"])
     rescue ZfsGetError
-      $logger.error(local_recv_only ? "unable to get local snapshot information for #{recv_dataset}" : "unable to get remote snapshot information for #{recv_dataset}")
+      ZfsMgmt.logger.error(local_recv_only ? "unable to get local snapshot information for #{recv_dataset}" : "unable to get remote snapshot information for #{recv_dataset}")
       return
     end
-    unless recv_snaps and recv_snaps.keys.length > 0
-      $logger.error("receiving filesystem has NO snapshots, it must be destroyed: #{recv_dataset}")
+    unless recv_snaps && (recv_snaps.keys.length > 0)
+      ZfsMgmt.logger.error("receiving filesystem has NO snapshots, it must be destroyed: #{recv_dataset}")
       return
     end
     newest_on_recv = sorted[-1].sub(/\A#{Regexp.escape(send_dataset)}@/, "#{recv_dataset}@")
     if recv_snaps.has_key?(newest_on_recv)
-      if operation == 'recv'
-        $logger.info("the most recent source snapshot (#{sorted[-1]}) already exists on the receiving side (#{newest_on_recv})")
+      if operation == "recv"
+        ZfsMgmt.logger.info("the most recent source snapshot (#{sorted[-1]}) already exists on the receiving side (#{newest_on_recv})")
       else
-        $logger.info("the most recent local snapshot (#{sorted[-1]}) already exists on the remote side (#{newest_on_recv})")
+        ZfsMgmt.logger.info("the most recent local snapshot (#{sorted[-1]}) already exists on the remote side (#{newest_on_recv})")
       end
       if manage_holds && !holds_reconciled_for_newest
         reconcile_synced_holds(hold_tag,
-                               send_snap: sorted[-1],
-                               recv_snap: newest_on_recv,
-                               send_snaps: send_snaps,
-                               recv_snaps: recv_snaps,
-                               recursive: replicating,
-                               send_prefix: send_prefix,
-                               recv_prefix: recv_prefix)
+          send_snap: sorted[-1],
+          recv_snap: newest_on_recv,
+          send_snaps: send_snaps,
+          recv_snaps: recv_snaps,
+          recursive: replicating,
+          send_prefix: send_prefix,
+          recv_prefix: recv_prefix)
       end
       return
     end
-    recv_snaps.sort_by { |_k, v| -v['creation'] }.each do |rsnap, _v|
+    common_rsnap = nil
+    recv_snaps.sort_by { |_k, v| -v["creation"] }.each do |rsnap, _v|
       # newest common snapshot first
       matching_send_snap = rsnap.sub(/\A#{Regexp.escape(recv_dataset)}@/, "#{send_dataset}@")
       if send_snaps.has_key?(matching_send_snap)
-        $logger.debug("process #{rsnap} to #{sorted[-1]}")
-        i_opt = '-i'
-        # allow the command line option for intermediary to override the property
-        if key_comp?(options, 'intermediary', [true, false])
-          i_opt = '-I' if key_comp?(options, 'intermediary', true)
-        elsif zfs_obj.send_intermediary
-          i_opt = '-I'
-        end
-
-        target_send_snap = sorted[-1]
-        placed_send_hold = false
-        if manage_holds
-          send_ok, placed_send_hold = ensure_snapshot_hold(hold_tag, target_send_snap, snap_info: send_snaps[target_send_snap], recursive: replicating, command_prefix: send_prefix)
-          return unless send_ok
-        end
-
-        raw_send_cmd = zfs_send_args(options, zfs_obj, [i_opt, dq('@' + rsnap.split('@')[1])], target_send_snap)
-        com = build_transfer_command(options, zfs_obj, raw_send_cmd: raw_send_cmd, recv_target: recv_target, send_prefix: send_prefix, recv_prefix: recv_prefix)
-        status = system_com(com)
-        record_send_state(state_source, status, destination: state_destination, operation: operation) unless options[:noop]
-        if status && status.success?
-          if manage_holds
-            recv_ok, = ensure_snapshot_hold(hold_tag, newest_on_recv, snap_info: nil, recursive: replicating, command_prefix: recv_prefix)
-            if recv_ok
-              release_stale_holds(hold_tag, send_snaps, keep_snapshot: target_send_snap, recursive: replicating, command_prefix: send_prefix)
-              release_stale_holds(hold_tag, recv_snaps, keep_snapshot: newest_on_recv, recursive: replicating, command_prefix: recv_prefix)
-            end
-          end
-        elsif manage_holds && placed_send_hold
-          safe_zfs_release(hold_tag, target_send_snap, snap_info: send_snaps[target_send_snap], recursive: replicating, command_prefix: send_prefix)
-        end
-        return
+        common_rsnap = rsnap
+        break
       end
-      $logger.debug("skipping #{local_recv_only ? 'local' : 'remote'} snapshot #{rsnap} because the same snapshot doesn't exist on sending side #{matching_send_snap}")
+      ZfsMgmt.logger.debug("skipping #{local_recv_only ? "local" : "remote"} snapshot #{rsnap} because the same snapshot doesn't exist on sending side #{matching_send_snap}")
     end
-    $logger.error("receiving filesystem has no snapshots that still exists on the sending side, it must be destroyed: #{recv_dataset}")
+
+    unless common_rsnap
+      ZfsMgmt.logger.error("receiving filesystem has no snapshots that still exists on the sending side, it must be destroyed: #{recv_dataset}")
+      return
+    end
+
+    ZfsMgmt.logger.debug("process #{common_rsnap} to #{sorted[-1]}")
+    i_opt = "-i"
+    # allow the command line option for intermediary to override the property
+    if key_comp?(options, "intermediary", [true, false])
+      i_opt = "-I" if key_comp?(options, "intermediary", true)
+    elsif zfs_obj.send_intermediary
+      i_opt = "-I"
+    end
+
+    target_send_snap = sorted[-1]
+    placed_send_hold = false
+    if manage_holds
+      send_ok, placed_send_hold = ensure_snapshot_hold(hold_tag, target_send_snap, snap_info: send_snaps[target_send_snap], recursive: replicating, command_prefix: send_prefix)
+      return unless send_ok
+    end
+
+    raw_send_cmd = zfs_send_args(options, zfs_obj, [i_opt, dq("@" + common_rsnap.split("@")[1])], target_send_snap)
+    com = build_transfer_command(options, zfs_obj, raw_send_cmd: raw_send_cmd, recv_target: recv_target, send_prefix: send_prefix, recv_prefix: recv_prefix)
+    status = system_com(com)
+    record_send_state(state_source, status, destination: state_destination, operation: operation) unless options[:noop]
+    if status&.success?
+      if manage_holds
+        recv_ok, = ensure_snapshot_hold(hold_tag, newest_on_recv, snap_info: nil, recursive: replicating, command_prefix: recv_prefix)
+        if recv_ok
+          release_stale_holds(hold_tag, send_snaps, keep_snapshot: target_send_snap, recursive: replicating, command_prefix: send_prefix)
+          release_stale_holds(hold_tag, recv_snaps, keep_snapshot: newest_on_recv, recursive: replicating, command_prefix: recv_prefix)
+        end
+      end
+    elsif manage_holds && placed_send_hold
+      safe_zfs_release(hold_tag, target_send_snap, snap_info: send_snaps[target_send_snap], recursive: replicating, command_prefix: send_prefix)
+    end
   end
+
   def self.mbuffer_enabled?(options, props = nil)
     opts = options || {}
-    ['mbuffer', :mbuffer].each do |k|
+    ["mbuffer", :mbuffer].each do |k|
       return opts[k] if key_comp?(opts, k, [true, false])
     end
     if props.is_a?(ZfsMgmt::Zfs)
       return props.mbuffer if props.config_merged?
       if config
         cfg_props = config.zfs_props_for(props.name)
-        return !prop_off?(cfg_props['zfsmgmt:mbuffer']) if cfg_props.key?('zfsmgmt:mbuffer')
+        return !prop_off?(cfg_props["zfsmgmt:mbuffer"]) if cfg_props.key?("zfsmgmt:mbuffer")
         return config.mbuffer unless config.mbuffer.nil?
       end
       return props.mbuffer
@@ -1283,13 +1304,13 @@ module ZfsMgmt
     if config && !config.mbuffer.nil?
       return config.mbuffer
     end
-    return false if props.is_a?(Hash) && key_comp?(props, 'zfsmgmt:mbuffer', method(:prop_off?))
+    return false if props.is_a?(Hash) && key_comp?(props, "zfsmgmt:mbuffer", method(:prop_off?))
     true
   end
 
   def self.resolve_mbuffer_size(options, props = nil)
     opts = options || {}
-    ['mbuffer_size', :mbuffer_size].each do |k|
+    ["mbuffer_size", :mbuffer_size].each do |k|
       val = opts[k]
       return val if val && !val.to_s.empty?
     end
@@ -1297,27 +1318,27 @@ module ZfsMgmt
       return props.mbuffer_size if props.config_merged?
       if config
         cfg_props = config.zfs_props_for(props.name)
-        return cfg_props['zfsmgmt:mbuffer_size'] if cfg_props.key?('zfsmgmt:mbuffer_size') && !cfg_props['zfsmgmt:mbuffer_size'].to_s.empty?
+        return cfg_props["zfsmgmt:mbuffer_size"] if cfg_props.key?("zfsmgmt:mbuffer_size") && !cfg_props["zfsmgmt:mbuffer_size"].to_s.empty?
         return config.mbuffer_size if config.mbuffer_size && !config.mbuffer_size.to_s.empty?
       end
       return props.mbuffer_size
     end
-    if config && config.mbuffer_size && !config.mbuffer_size.to_s.empty?
+    if config&.mbuffer_size && !config.mbuffer_size.to_s.empty?
       return config.mbuffer_size
     end
-    return props['zfsmgmt:mbuffer_size'] if props.is_a?(Hash) && props['zfsmgmt:mbuffer_size'] && !props['zfsmgmt:mbuffer_size'].to_s.empty?
+    return props["zfsmgmt:mbuffer_size"] if props.is_a?(Hash) && props["zfsmgmt:mbuffer_size"] && !props["zfsmgmt:mbuffer_size"].to_s.empty?
     nil
   end
 
   def self.mbuffer_verbose?(options, side: :recv, remote: false)
     opts = options || {}
-    verbose = opts.key?(:verbose) ? opts[:verbose] : opts['verbose']
+    verbose = opts.key?(:verbose) ? opts[:verbose] : opts["verbose"]
     case verbose
-    when 'mbuffer'
+    when "mbuffer"
       remote ? side == :recv : true
-    when 'mbuffer_send'
+    when "mbuffer_send"
       side == :send
-    when 'mbuffer_recv'
+    when "mbuffer_recv"
       side == :recv
     else
       false
@@ -1326,27 +1347,28 @@ module ZfsMgmt
 
   def self.mbuffer_command(options, props = nil, side: :recv, remote: false)
     opts = options || {}
-    mbuffer_bin = (ZfsMgmt.global_options && (ZfsMgmt.global_options[:mbuffer_binary] || ZfsMgmt.global_options['mbuffer_binary'])) || 'mbuffer'
-    mbuffer_command = [ mbuffer_bin ]
-    mbuffer_command.push('-q') unless mbuffer_verbose?(opts, side: side, remote: remote)
+    mbuffer_bin = (ZfsMgmt.global_options && (ZfsMgmt.global_options[:mbuffer_binary] || ZfsMgmt.global_options["mbuffer_binary"])) || "mbuffer"
+    mbuffer_command = [mbuffer_bin]
+    mbuffer_command.push("-q") unless mbuffer_verbose?(opts, side: side, remote: remote)
     size = resolve_mbuffer_size(opts, props)
-    mbuffer_command.push('-m', size) if size && !size.to_s.empty?
-    mbuffer_command.push('|')
+    mbuffer_command.push("-m", size) if size && !size.to_s.empty?
+    mbuffer_command.push("|")
     mbuffer_command
   end
+
   def self.zfs_send_args(options, props, extra_opts, target)
-    zfs_obj = props.is_a?(ZfsMgmt::Zfs) ? props : ZfsMgmt::Zfs.from_zfs_props('', props)
-    cmd = [ZfsMgmt.global_options[:zfs_binary], 'send']
-    cmd.push('-v', '-P') if key_comp?(options, 'verbose', 'send')
+    zfs_obj = props.is_a?(ZfsMgmt::Zfs) ? props : ZfsMgmt::Zfs.from_zfs_props("", props)
+    cmd = [ZfsMgmt.global_options[:zfs_binary], "send"]
+    cmd.push("-v", "-P") if key_comp?(options, "verbose", "send")
     send_opts = {
-      'backup'      => '-b',
-      'compressed'  => '-c',
-      'embed'       => '-e',
-      'holds'       => '-h',
-      'large_block' => '-L',
-      'props'       => '-p',
-      'raw'         => '-w',
-      'replicate'   => '-R',
+      "backup" => "-b",
+      "compressed" => "-c",
+      "embed" => "-e",
+      "holds" => "-h",
+      "large_block" => "-L",
+      "props" => "-p",
+      "raw" => "-w",
+      "replicate" => "-R"
     }
     send_opts.each do |p, o|
       # allow the command line options to override the properties value
@@ -1360,24 +1382,24 @@ module ZfsMgmt
   end
 
   def self.zfs_send_resume_args(options, resume_token)
-    cmd = [ZfsMgmt.global_options[:zfs_binary], 'send', '-t', resume_token]
-    cmd.push('-v', '-P') if key_comp?(options, 'verbose', 'send')
+    cmd = [ZfsMgmt.global_options[:zfs_binary], "send", "-t", resume_token]
+    cmd.push("-v", "-P") if key_comp?(options, "verbose", "send")
     cmd
   end
 
   def self.wrap_remote_send_command(raw_send_cmd, options, zfs_obj, command_prefix)
     remote_cmd = raw_send_cmd.dup
     if mbuffer_enabled?(options, zfs_obj)
-      remote_cmd << '|'
+      remote_cmd << "|"
       remote_cmd += mbuffer_command(options, zfs_obj, side: :send, remote: true)[0...-1]
     end
-    command_prefix + [sq(remote_cmd.join(' ')), '|']
+    command_prefix + [sq(remote_cmd.join(" ")), "|"]
   end
 
   def self.zfs_send_com(options, props, extra_opts, target, command_prefix: [])
-    zfs_obj = props.is_a?(ZfsMgmt::Zfs) ? props : ZfsMgmt::Zfs.from_zfs_props('', props)
+    zfs_obj = props.is_a?(ZfsMgmt::Zfs) ? props : ZfsMgmt::Zfs.from_zfs_props("", props)
     raw = zfs_send_args(options, zfs_obj, extra_opts, target)
-    return raw + ['|'] if command_prefix.nil? || command_prefix.empty?
+    return raw + ["|"] if command_prefix.nil? || command_prefix.empty?
 
     wrap_remote_send_command(raw, options, zfs_obj, command_prefix)
   end
@@ -1388,36 +1410,39 @@ module ZfsMgmt
     is_remote = send_is_remote || recv_is_remote
     use_mbuffer = mbuffer_enabled?(options, zfs_obj)
 
-    estimate = zfs_send_estimate(raw_send_cmd + ['|'], command_prefix: send_prefix) if options[:verbose] == 'pv'
+    estimate = zfs_send_estimate(raw_send_cmd + ["|"], command_prefix: send_prefix) if options[:verbose] == "pv"
 
     com = []
     if send_is_remote
       com += wrap_remote_send_command(raw_send_cmd, options, zfs_obj, send_prefix)
     else
-      com += raw_send_cmd + ['|']
+      com += raw_send_cmd + ["|"]
       com += mbuffer_command(options, zfs_obj, side: :send, remote: is_remote) if use_mbuffer
     end
     if send_is_remote && !recv_is_remote && use_mbuffer
       com += mbuffer_command(options, zfs_obj, side: :recv, remote: true)
     end
-    com += pv_command(options, estimate) if options[:verbose] == 'pv'
+    com += pv_command(options, estimate) if options[:verbose] == "pv"
     com += zfs_recv_com(options, [], zfs_obj, recv_target, warn_deprecated: false, command_prefix: recv_prefix)
     com
   end
+
   def self.prop_off?(v)
-    ['false','off'].include?(v)
+    ["false", "off"].include?(v)
   end
+
   def self.recv_state_enabled?(options, props)
-    ['state', :state, 'recv_state', :recv_state].each do |k|
+    ["state", :state, "recv_state", :recv_state].each do |k|
       return options[k] if key_comp?(options, k, [true, false])
     end
     return props.recv_state if props.is_a?(ZfsMgmt::Zfs)
-    return false if key_comp?(props, 'zfsmgmt:recv_state', method(:prop_off?))
+    return false if key_comp?(props, "zfsmgmt:recv_state", method(:prop_off?))
     true
   end
+
   def self.recv_discard_first?(options, zfs_obj)
-    if key_comp?(options, 'discard_first', [true, false])
-      key_comp?(options, 'discard_first', true)
+    if key_comp?(options, "discard_first", [true, false])
+      key_comp?(options, "discard_first", true)
     else
       zfs_obj.recv_discard_first
     end
@@ -1429,41 +1454,41 @@ module ZfsMgmt
   ].freeze
 
   def self.unsupported_volume_recv_prop?(prop_spec)
-    prop_name = prop_spec.to_s.split('=', 2).first.to_s.strip.downcase
+    prop_name = prop_spec.to_s.split("=", 2).first.to_s.strip.downcase
     VOLUME_UNSUPPORTED_RECV_PROPERTIES.include?(prop_name)
   end
 
-  def self.zfs_recv_com(options,extra_opts,props,target, warn_deprecated: true, command_prefix: nil)
-    zfs_obj = props.is_a?(ZfsMgmt::Zfs) ? props : ZfsMgmt::Zfs.from_zfs_props('', props)
-    zfs_recv_com = [ ZfsMgmt.global_options[:zfs_binary], 'recv' ]
-    zfs_recv_com.push('-s') if recv_state_enabled?(options, zfs_obj)
+  def self.zfs_recv_com(options, extra_opts, props, target, warn_deprecated: true, command_prefix: nil)
+    zfs_obj = props.is_a?(ZfsMgmt::Zfs) ? props : ZfsMgmt::Zfs.from_zfs_props("", props)
+    zfs_recv_com = [ZfsMgmt.global_options[:zfs_binary], "recv"]
+    zfs_recv_com.push("-s") if recv_state_enabled?(options, zfs_obj)
     recv_opts = {
-      'noop'          => '-n',
-      'drop_holds'    => '-h',
-      'unmount'       => '-u',
-      'discard_first' => '-d',
-      'force'         => '-F'
+      "noop" => "-n",
+      "drop_holds" => "-h",
+      "unmount" => "-u",
+      "discard_first" => "-d",
+      "force" => "-F"
     }
-    recv_opts.each do |p,o|
+    recv_opts.each do |p, o|
       # allow the command line options to override the properties value
-      if key_comp?(options,p,[true,false])
-        zfs_recv_com.push(o) if key_comp?(options,p,true)
+      if key_comp?(options, p, [true, false])
+        zfs_recv_com.push(o) if key_comp?(options, p, true)
       elsif zfs_obj.public_send("recv_#{p}")
         zfs_recv_com.push(o)
       end
     end
-    zfs_recv_com.push('-v') if key_comp?(options, 'verbose', ['receive', 'recv'])
+    zfs_recv_com.push("-v") if key_comp?(options, "verbose", ["receive", "recv"])
     volume = zfs_obj.volume?
-    cli_exclude = options.key?(:exclude) ? options[:exclude] : options['exclude']
-    cli_option  = options.key?(:option)  ? options[:option]  : options['option']
-    excludes  = resolve_excludes(zfs_obj, cli_exclude)
+    cli_exclude = options.key?(:exclude) ? options[:exclude] : options["exclude"]
+    cli_option = options.key?(:option) ? options[:option] : options["option"]
+    excludes = resolve_excludes(zfs_obj, cli_exclude)
     overrides = resolve_overrides(zfs_obj, cli_option).map { |k, v| "#{k}=#{v}" }
-    [['-x', excludes], ['-o', overrides]].each do |flag, values|
+    [["-x", excludes], ["-o", overrides]].each do |flag, values|
       next unless values
 
       values.each do |val|
         if volume && unsupported_volume_recv_prop?(val)
-          $logger.debug("skipping #{flag} #{val} for volume #{zfs_obj.name}")
+          ZfsMgmt.logger.debug("skipping #{flag} #{val} for volume #{zfs_obj.name}")
           next
         end
         zfs_recv_com.push(flag, val)
@@ -1478,17 +1503,18 @@ module ZfsMgmt
       if mbuffer_enabled?(options, zfs_obj)
         zfs_recv_com = mbuffer_command(options, zfs_obj, side: :recv, remote: true) + zfs_recv_com
       end
-      zfs_recv_com = prefix + [ sq(zfs_recv_com.join(' ')) ]
+      zfs_recv_com = prefix + [sq(zfs_recv_com.join(" "))]
     end
     zfs_recv_com
   end
+
   def self.effective_remote(options, props, target = nil, warn_deprecated: true)
     opts = options || {}
-    opt_remote = opts.key?(:remote) ? opts[:remote] : opts['remote']
+    opt_remote = opts.key?(:remote) ? opts[:remote] : opts["remote"]
     opt_remote = nil if opt_remote.respond_to?(:empty?) && opt_remote.empty?
 
     if warn_deprecated && opt_remote
-      warn_deprecated_remote('CLI --remote')
+      warn_deprecated_remote("CLI --remote")
     end
 
     if target
@@ -1501,159 +1527,169 @@ module ZfsMgmt
       return opt_remote if opt_remote
       return props.remote
     elsif props.is_a?(Hash)
-      raw_dest = props['zfsmgmt:destination']
-      if raw_dest && !raw_dest.is_a?(Array) && !raw_dest.to_s.include?(',')
+      raw_dest = props["zfsmgmt:destination"]
+      if raw_dest && !raw_dest.is_a?(Array) && !raw_dest.to_s.include?(",")
         prop_dest_remote, = parse_destination(raw_dest)
         return prop_dest_remote if prop_dest_remote
       end
       return opt_remote if opt_remote
-      return props['zfsmgmt:remote']
+      return props["zfsmgmt:remote"]
     end
 
     opt_remote
   end
+
   def self.recv_command_prefix(options, props, target = nil, warn_deprecated: true)
     remote = effective_remote(options, props, target, warn_deprecated: warn_deprecated)
     return [] unless remote && !remote.empty?
 
-    zfs_obj = props.is_a?(ZfsMgmt::Zfs) ? props : ZfsMgmt::Zfs.from_zfs_props('', props || {})
+    zfs_obj = props.is_a?(ZfsMgmt::Zfs) ? props : ZfsMgmt::Zfs.from_zfs_props("", props || {})
     ssh_command_prefix(remote, resolve_ssh_config(zfs_obj))
   end
+
   def self.zfs_send_estimate(com, command_prefix: [])
     lcom = com.dup
-    lcom.pop() if lcom.last == '|' # remove the pipe symbol
-    precom = [ lcom.shift, lcom.shift ]
-    lcom.unshift('-P') unless lcom.include?('-P')
-    lcom.unshift('-n')
+    lcom.pop() if lcom.last == "|" # remove the pipe symbol
+    precom = [lcom.shift, lcom.shift]
+    lcom.unshift("-P") unless lcom.include?("-P")
+    lcom.unshift("-n")
     lcom = precom + lcom
     if command_prefix && !command_prefix.empty?
-      lcom = command_prefix + [sq(lcom.join(' ')), '2>&1']
+      lcom = command_prefix + [sq(lcom.join(" ")), "2>&1"]
     else
-      lcom.push('2>&1')
+      lcom.push("2>&1")
     end
-    $logger.debug(lcom.join(' '))
+    ZfsMgmt.logger.debug(lcom.join(" "))
     total = 0
-    %x[#{lcom.join(' ')}].each_line do |l|
-      if m = /^size\s+(\d+)$/.match(l)
+    `#{lcom.join(" ")}`.each_line do |l|
+      if (m = /^size\s+(\d+)$/.match(l))
         return m[1].to_i
-      elsif m = /^incremental\s+.+?\s+.+?\s+(\d+)$/.match(l)
-        total = total + m[1].to_i
+      elsif (m = /^incremental\s+.+?\s+.+?\s+(\d+)$/.match(l))
+        total += m[1].to_i
       end
     end
     if total > 0
       return total
     end
-    $logger.error("no estimate available")
-    return nil
+    ZfsMgmt.logger.error("no estimate available")
+    nil
   end
-  def self.pv_command(options,estimate)
+
+  def self.pv_command(options, estimate)
     a = []
-    a += [options[:pv_binary], '-prb' ]
+    a += [options[:pv_binary], "-prb"]
     if estimate
-      a += ['-e', '-s', estimate ]
+      a += ["-e", "-s", estimate]
     end
-    a.push('|')
+    a.push("|")
     a
   end
-    
+
   def self.sq(s)
     "'#{s}'"
   end
+
   def self.dq(s)
     "\"#{s}\""
   end
+
   def self.prop_on?(v)
-    ['true','on'].include?(v)
+    ["true", "on"].include?(v)
   end
+
   def self.match_filter?(zfs, filter)
     /#{filter}/ =~ zfs
   end
+
   def self.match_value?(actual, expected)
-    if expected.kind_of?(Array)
-      return expected.include?(actual)
-    elsif expected.kind_of?(Hash)
-      return expected.keys.include?(actual)
-    elsif expected.kind_of?(Method) || expected.kind_of?(Proc)
-      return expected.call(actual)
-    elsif expected.kind_of?(Regexp)
-      return expected =~ actual
+    if expected.is_a?(Array)
+      expected.include?(actual)
+    elsif expected.is_a?(Hash)
+      expected.key?(actual)
+    elsif expected.is_a?(Method) || expected.is_a?(Proc)
+      expected.call(actual)
+    elsif expected.is_a?(Regexp)
+      expected =~ actual
     else
       # string, boolean, numbers?
-      return actual == expected
+      actual == expected
     end
   end
-  def self.key_comp?(h,p,v = method(:prop_on?))
-    #$logger.debug("p:#{p}\th[p]:#{h[p]}\tv:#{v}")
+
+  def self.key_comp?(h, p, v = method(:prop_on?))
+    # ZfsMgmt.logger.debug("p:#{p}\th[p]:#{h[p]}\tv:#{v}")
     return false unless h.has_key?(p)
     match_value?(h[p], v)
   end
+
   def self.set_log_level(sev = nil)
-    sev = ENV['ZFS_MGMT_LOGLEVEL'] if sev.nil? || sev.to_s.strip.empty?
+    sev = ENV["ZFS_MGMT_LOGLEVEL"] if sev.nil? || sev.to_s.strip.empty?
     return if sev.nil? || sev.to_s.strip.empty?
     case sev.to_s.strip.downcase
-    when 'debug'
-      $logger.level = Logger::DEBUG
-    when 'info'
-      $logger.level = Logger::INFO
-    when 'warn'
-      $logger.level = Logger::WARN
-    when 'error'
-      $logger.level = Logger::ERROR
-    when 'fatal'
-      $logger.level = Logger::FATAL
-    when 'unknown', 'off', 'none', 'silent'
-      $logger.level = Logger::UNKNOWN
+    when "debug"
+      ZfsMgmt.logger.level = Logger::DEBUG
+    when "info"
+      ZfsMgmt.logger.level = Logger::INFO
+    when "warn"
+      ZfsMgmt.logger.level = Logger::WARN
+    when "error"
+      ZfsMgmt.logger.level = Logger::ERROR
+    when "fatal"
+      ZfsMgmt.logger.level = Logger::FATAL
+    when "unknown", "off", "none", "silent"
+      ZfsMgmt.logger.level = Logger::UNKNOWN
     when /\A\d+\z/
-      $logger.level = sev.to_i
+      ZfsMgmt.logger.level = sev.to_i
     end
   end
   set_log_level
   def self.zfs_send_all(options)
     zfs_managed_list(filter: options[:filter],
-                     property_match: { send_enabled: true }).each do |zfs|
+      property_match: {send_enabled: true}).each do |zfs|
       unless zfs.send_enabled
-        $logger.debug("skipping filesystem with send disabled: #{zfs.name}")
+        ZfsMgmt.logger.debug("skipping filesystem with send disabled: #{zfs.name}")
         next
       end
       if zfs.destinations.empty?
-        $logger.error("#{zfs.name}: you must specify a destination zfs path via the user property zfsmgmt:destination, skipping")
+        ZfsMgmt.logger.error("#{zfs.name}: you must specify a destination zfs path via the user property zfsmgmt:destination, skipping")
         next
       end
       if zfs.snapshots.empty?
-        $logger.debug("not processing #{zfs.name} as there are no snapshots")
+        ZfsMgmt.logger.debug("not processing #{zfs.name} as there are no snapshots")
         next
       end
       zfs_send(options, zfs)
     end
   end
+
   def self.zfs_recv_all(options)
-    filter = options[:filter] || '.+'
-    all_local = zfsget(properties: ['all'])
+    filter = options[:filter] || ".+"
+    all_local = zfsget(properties: ["all"])
     candidates = zfs_managed_list(filter: filter,
-                                  property_match: { recv_enabled: true },
-                                  include_config_only: true,
-                                  local_datasets: all_local)
+      property_match: {recv_enabled: true},
+      include_config_only: true,
+      local_datasets: all_local)
     processed_local = {}
 
-    candidates.sort_by { |z| [z.name.count('/'), z.name] }.each do |zfs|
+    candidates.sort_by { |z| [z.name.count("/"), z.name] }.each do |zfs|
       unless zfs.recv_enabled
-        $logger.debug("skipping filesystem with recv disabled: #{zfs.name}")
+        ZfsMgmt.logger.debug("skipping filesystem with recv disabled: #{zfs.name}")
         next
       end
       next if processed_local[zfs.name]
 
       if zfs.source.nil? || zfs.source.to_s.empty?
-        $logger.error("#{zfs.name}: you must specify a source zfs path via the user property zfsmgmt:source, skipping")
+        ZfsMgmt.logger.error("#{zfs.name}: you must specify a source zfs path via the user property zfsmgmt:source, skipping")
         next
       end
 
       source_remote, source_path = parse_destination(zfs.source)
       if source_path.nil? || source_path.empty?
-        $logger.error("#{zfs.name}: you must specify a source zfs path via the user property zfsmgmt:source, skipping")
+        ZfsMgmt.logger.error("#{zfs.name}: you must specify a source zfs path via the user property zfsmgmt:source, skipping")
         next
       end
 
-      enumerate_descendants = !zfs.recv_local_only? && !zfs.send_replicate && !key_comp?(options, 'replicate', true)
+      enumerate_descendants = !zfs.recv_local_only? && !zfs.send_replicate && !key_comp?(options, "replicate", true)
       unless enumerate_descendants
         processed_local[zfs.name] = true
         zfs_recv(options, zfs)
@@ -1663,11 +1699,11 @@ module ZfsMgmt
       send_prefix = source_remote ? ssh_command_prefix(source_remote, resolve_ssh_config(zfs)) : []
       begin
         remote_datasets = zfs_list_datasets(zfs: source_path,
-                                            types: ['filesystem', 'volume'],
-                                            recursive: true,
-                                            command_prefix: send_prefix)
+          types: ["filesystem", "volume"],
+          recursive: true,
+          command_prefix: send_prefix)
       rescue ZfsGetError
-        $logger.error("unable to list source datasets for #{source_path}")
+        ZfsMgmt.logger.error("unable to list source datasets for #{source_path}")
         next
       end
 
@@ -1681,13 +1717,12 @@ module ZfsMgmt
           child_local = "#{zfs.name}/#{rel}"
           if all_local.key?(child_local)
             raw = all_local[child_local].dup
-            raw['type'] ||= remote_type if %w[filesystem volume].include?(remote_type)
-            child_zfs = build_zfs_from_props(child_local, raw)
+            raw["type"] ||= remote_type if %w[filesystem volume].include?(remote_type)
           else
             raw = inherited_local_props_for(child_local, all_local, zfs)
-            raw['type'] = remote_type if %w[filesystem volume].include?(remote_type)
-            child_zfs = build_zfs_from_props(child_local, raw)
+            raw["type"] = remote_type if %w[filesystem volume].include?(remote_type)
           end
+          child_zfs = build_zfs_from_props(child_local, raw)
         else
           next
         end
@@ -1703,66 +1738,68 @@ module ZfsMgmt
       end
     end
   end
+
   def self.lock(options)
     # open lock file, try to lock file until lock_wait has expired or
     # lock is obtained, write pid?
     return nil unless options[:lock]
     begin
-      lock = File.open(options[:lock_file], File::RDWR|File::CREAT, 0644)
-    rescue Errno::ENOENT => error
-      $logger.error("unable to open lock file (#{options[:lock_file]}), possibly the directory doesn't exist")
+      lock = File.open(options[:lock_file], File::RDWR | File::CREAT, 0o644)
+    rescue Errno::ENOENT
+      ZfsMgmt.logger.error("unable to open lock file (#{options[:lock_file]}), possibly the directory doesn't exist")
       raise
     end
-    if lock.flock(File::LOCK_EX|File::LOCK_NB)
+    if lock.flock(File::LOCK_EX | File::LOCK_NB)
       lock.flock(File::LOCK_UN)
     else
       # we failed to lock so locked without NB is likely to block for some amount of time
-      $logger.info("attempting to lock control file, this may block")
+      ZfsMgmt.logger.info("attempting to lock control file, this may block")
     end
 
     if options[:lock_wait] > 0
       begin
-        status = Timeout::timeout(options[:lock_wait]) do
+        Timeout.timeout(options[:lock_wait]) do
           return lock if lock.flock(File::LOCK_EX)
-          $logger.error("flock of #{options[:lock_file]} failed")
+          ZfsMgmt.logger.error("flock of #{options[:lock_file]} failed")
           raise "flock failed"
         end
-      rescue Timeout::Error => error
-        $logger.error("timed out waiting to lock")
+      rescue Timeout::Error
+        ZfsMgmt.logger.error("timed out waiting to lock")
         raise
       end
     else
       # zero is wait forever!
       return lock if lock.flock(File::LOCK_EX)
-      $logger.error("flock of #{options[:lock_file]} failed")
+      ZfsMgmt.logger.error("flock of #{options[:lock_file]} failed")
       raise "flock failed"
     end
-    $logger.error("unable to obtain lock")
+    ZfsMgmt.logger.error("unable to obtain lock")
     raise "unknown failure in locking file"
   end
+
   def self.unlock(lock)
     unless lock.nil?
       lock.flock(File::LOCK_UN)
-      lock.close()
+      lock.close
     end
   end
 
   SEND_WARN_SECONDS = 36 * 60 * 60
   SEND_CRIT_SECONDS = 72 * 60 * 60
-  SEND_STATE_KEY_SEPARATOR = ' -> '.freeze
+  SEND_STATE_KEY_SEPARATOR = " -> ".freeze
 
   def self.send_state_db_path
     if global_options && global_options[:state_db]
       return global_options[:state_db]
     end
     dir = if Process.euid == 0
-            '/var/lib/zfs_mgmt'
-          elsif ENV['XDG_STATE_HOME'] && !ENV['XDG_STATE_HOME'].empty?
-            File.join(ENV['XDG_STATE_HOME'], 'zfs_mgmt')
-          else
-            File.join(Dir.home, '.local', 'state', 'zfs_mgmt')
-          end
-    File.join(dir, 'send_state.pstore')
+      "/var/lib/zfs_mgmt"
+    elsif ENV["XDG_STATE_HOME"] && !ENV["XDG_STATE_HOME"].empty?
+      File.join(ENV["XDG_STATE_HOME"], "zfs_mgmt")
+    else
+      File.join(Dir.home, ".local", "state", "zfs_mgmt")
+    end
+    File.join(dir, "send_state.pstore")
   end
 
   def self.send_state_store(path = send_state_db_path)
@@ -1778,27 +1815,27 @@ module ZfsMgmt
 
   def self.record_send_state(zfs, status, destination: nil, timestamp: Time.now.to_i, operation: nil)
     exit_code = if status.nil?
-                  1
-                elsif status.respond_to?(:exitstatus)
-                  status.exitstatus || (status.respond_to?(:termsig) && status.termsig ? 128 + status.termsig : 1)
-                else
-                  status.to_i
-                end
+      1
+    elsif status.respond_to?(:exitstatus)
+      status.exitstatus || ((status.respond_to?(:termsig) && status.termsig) ? 128 + status.termsig : 1)
+    else
+      status.to_i
+    end
     key = send_state_key(zfs, destination)
     payload = {
-      'source' => zfs.to_s,
-      'destination' => destination,
-      'timestamp' => timestamp.to_i,
-      'exit' => exit_code
+      "source" => zfs.to_s,
+      "destination" => destination,
+      "timestamp" => timestamp.to_i,
+      "exit" => exit_code
     }
-    payload['operation'] = operation.to_s if operation && !operation.to_s.empty?
+    payload["operation"] = operation.to_s if operation && !operation.to_s.empty?
     store = send_state_store
     store.transaction do
       store[key] = JSON.generate(payload)
     end
   end
 
-  def self.send_state_entries(filter: '.+')
+  def self.send_state_entries(filter: ".+")
     path = send_state_db_path
     return {} unless File.exist?(path)
     store = send_state_store(path)
@@ -1809,10 +1846,10 @@ module ZfsMgmt
         next unless match_filter?(key_str, filter)
         raw = store[key]
         data = raw.is_a?(String) ? JSON.parse(raw) : raw.dup
-        unless data.key?('source')
+        unless data.key?("source")
           src, dst = key_str.split(SEND_STATE_KEY_SEPARATOR, 2)
-          data['source'] = src
-          data['destination'] = dst if dst && !data.key?('destination')
+          data["source"] = src
+          data["destination"] = dst if dst && !data.key?("destination")
         end
         entries[key_str] = data
       end
@@ -1844,34 +1881,34 @@ module ZfsMgmt
     end
   end
 
-  def self.send_state_show(check: false, filter: '.+')
+  def self.send_state_show(check: false, filter: ".+")
     entries = send_state_entries(filter: filter)
     if check
       now = Time.now.to_i
       entries.each do |key, data|
-        ts = data['timestamp'].to_i
-        exit_code = data['exit'].to_i
+        ts = data["timestamp"].to_i
+        exit_code = data["exit"].to_i
         age = [now - ts, 0].max
         time_str = local_epoch_to_datetime(ts).to_s
         state = if exit_code != 0 || age > SEND_CRIT_SECONDS
-                  2
-                elsif age > SEND_WARN_SECONDS
-                  1
-                else
-                  0
-                end
-        label = send_state_key(data['source'] || key, data['destination'])
-        op = (data['operation'] == 'recv') ? 'recv' : 'send'
+          2
+        elsif age > SEND_WARN_SECONDS
+          1
+        else
+          0
+        end
+        label = send_state_key(data["source"] || key, data["destination"])
+        op = (data["operation"] == "recv") ? "recv" : "send"
         puts "#{state} \"zfs_#{op} #{label}\" age=#{age};#{SEND_WARN_SECONDS};#{SEND_CRIT_SECONDS} last #{op} #{time_str} exit #{exit_code}"
       end
     else
       return if entries.empty?
       table = Text::Table.new
-      table.head = ['operation', 'source', 'destination', 'timestamp', 'exit']
+      table.head = ["operation", "source", "destination", "timestamp", "exit"]
       table.rows = entries.map do |key, data|
-        [data['operation'] || 'send', data['source'] || key, data['destination'].to_s, local_epoch_to_datetime(data['timestamp'].to_i), data['exit']]
+        [data["operation"] || "send", data["source"] || key, data["destination"].to_s, local_epoch_to_datetime(data["timestamp"].to_i), data["exit"]]
       end
-      print table.to_s
+      print table
     end
   end
 end

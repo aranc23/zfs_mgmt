@@ -12,11 +12,11 @@ RSpec.describe ZfsMgmt::Config do
       props = schema["properties"]
       expect(props.keys).to include("excludes", "overrides", "ssh_config", "mbuffer", "mbuffer_size", "hold", "hold_tag", "zfs")
       expect(props["excludes"]["type"]).to eq("array")
-      expect(props["excludes"]["items"]).to eq({ "type" => "string" })
+      expect(props["excludes"]["items"]).to eq({"type" => "string"})
       expect(props["overrides"]["type"]).to eq("object")
-      expect(props["overrides"]["additionalProperties"]).to eq({ "type" => "string" })
+      expect(props["overrides"]["additionalProperties"]).to eq({"type" => "string"})
       expect(props["ssh_config"]["type"]).to eq("object")
-      expect(props["ssh_config"]["additionalProperties"]).to eq({ "type" => "string" })
+      expect(props["ssh_config"]["additionalProperties"]).to eq({"type" => "string"})
       expect(props["mbuffer"]["type"]).to eq("boolean")
       expect(props["mbuffer_size"]["type"]).to eq("string")
       expect(props["hold"]["type"]).to eq("boolean")
@@ -45,15 +45,15 @@ RSpec.describe ZfsMgmt::Config do
       expect(non_hash).not_to be_valid
       expect(non_hash.errors[:overrides]).not_to be_empty
 
-      bad_val = described_class.from_hash("overrides" => { "canmount" => 123 })
+      bad_val = described_class.from_hash("overrides" => {"canmount" => 123})
       expect(bad_val).not_to be_valid
       expect(bad_val.errors[:overrides]).not_to be_empty
 
-      arr_ssh = described_class.from_hash("ssh_config" => [{ "BatchMode" => "no" }])
+      arr_ssh = described_class.from_hash("ssh_config" => [{"BatchMode" => "no"}])
       expect(arr_ssh).not_to be_valid
       expect(arr_ssh.errors[:ssh_config]).not_to be_empty
 
-      bad_ssh_val = described_class.from_hash("ssh_config" => { "ConnectTimeout" => 10 })
+      bad_ssh_val = described_class.from_hash("ssh_config" => {"ConnectTimeout" => 10})
       expect(bad_ssh_val).not_to be_valid
       expect(bad_ssh_val.errors[:ssh_config]).not_to be_empty
 
@@ -65,11 +65,11 @@ RSpec.describe ZfsMgmt::Config do
       expect(bad_mbuffer_size).not_to be_valid
       expect(bad_mbuffer_size.errors[:mbuffer_size]).not_to be_empty
 
-      bad_per_zfs_mbuffer = described_class.from_hash("zfs" => { "pool/ds" => { "mbuffer" => "no" } })
+      bad_per_zfs_mbuffer = described_class.from_hash("zfs" => {"pool/ds" => {"mbuffer" => "no"}})
       expect(bad_per_zfs_mbuffer).not_to be_valid
       expect(bad_per_zfs_mbuffer.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/mbuffer")
 
-      bad_per_zfs_mbuffer_size = described_class.from_hash("zfs" => { "pool/ds" => { "mbuffer_size" => 256 } })
+      bad_per_zfs_mbuffer_size = described_class.from_hash("zfs" => {"pool/ds" => {"mbuffer_size" => 256}})
       expect(bad_per_zfs_mbuffer_size).not_to be_valid
       expect(bad_per_zfs_mbuffer_size.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/mbuffer_size")
 
@@ -85,11 +85,11 @@ RSpec.describe ZfsMgmt::Config do
       expect(bad_empty_hold_tag).not_to be_valid
       expect(bad_empty_hold_tag.errors[:hold_tag]).not_to be_empty
 
-      bad_per_zfs_hold = described_class.from_hash("zfs" => { "pool/ds" => { "hold" => "yes" } })
+      bad_per_zfs_hold = described_class.from_hash("zfs" => {"pool/ds" => {"hold" => "yes"}})
       expect(bad_per_zfs_hold).not_to be_valid
       expect(bad_per_zfs_hold.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/hold")
 
-      bad_per_zfs_hold_tag = described_class.from_hash("zfs" => { "pool/ds" => { "hold_tag" => "bad tag" } })
+      bad_per_zfs_hold_tag = described_class.from_hash("zfs" => {"pool/ds" => {"hold_tag" => "bad tag"}})
       expect(bad_per_zfs_hold_tag).not_to be_valid
       expect(bad_per_zfs_hold_tag.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/hold_tag")
 
@@ -103,7 +103,7 @@ RSpec.describe ZfsMgmt::Config do
     end
 
     it "omits ** knockout entries from override_options" do
-      cfg = described_class.from_hash("overrides" => { "canmount" => "**", "readonly" => "on" })
+      cfg = described_class.from_hash("overrides" => {"canmount" => "**", "readonly" => "on"})
       expect(cfg).to be_valid
       expect(cfg.override_options).to eq(["readonly=on"])
     end
@@ -205,7 +205,7 @@ RSpec.describe ZfsMgmt::Config do
           remote = "root@host"
         TOML
 
-        expect($logger).to receive(:error).with(/invalid configuration.*pool\/zfs\/zfs2.*is not an object/)
+        expect(ZfsMgmt.logger).to receive(:error).with(/invalid configuration.*pool\/zfs\/zfs2.*is not an object/)
         expect { described_class.load_dir(dir) }.to raise_error(
           ZfsMgmt::ConfigError,
           /invalid configuration.*pool\/zfs\/zfs2.*is not an object/
@@ -214,7 +214,7 @@ RSpec.describe ZfsMgmt::Config do
 
       cfg = described_class.from_hash(
         "zfs" => {
-          "pool/zfs/zfs2" => [{ "send" => true }]
+          "pool/zfs/zfs2" => [{"send" => true}]
         }
       )
       expect(cfg).not_to be_valid
@@ -248,7 +248,7 @@ RSpec.describe ZfsMgmt::Config do
         cfg = described_class.load_dir(dir)
         expect(cfg).to be_valid
         expect(cfg.zfs["pool/zfs"].excludes).to eq(["sharenfs"])
-        expect(cfg.zfs["pool/zfs"].overrides).to eq({ "compression" => "lz4" })
+        expect(cfg.zfs["pool/zfs"].overrides).to eq({"compression" => "lz4"})
         expect(cfg.zfs["pool/zfs/sub"].excludes).to eq(["**sharenfs", "quota"])
         expect(cfg.zfs["pool/zfs/sub"].overrides).to eq({
           "compression" => "lz4",
@@ -266,34 +266,34 @@ RSpec.describe ZfsMgmt::Config do
           stuff = "nonsense"
         TOML
 
-        expect($logger).to receive(:error).with(/invalid configuration.*pool\/zfs\/zfs2.*overrides.*is not an object/)
+        expect(ZfsMgmt.logger).to receive(:error).with(/invalid configuration.*pool\/zfs\/zfs2.*overrides.*is not an object/)
         expect { described_class.load_dir(dir) }.to raise_error(
           ZfsMgmt::ConfigError,
           /invalid configuration.*pool\/zfs\/zfs2.*overrides.*is not an object/
         )
       end
 
-      bad_per_zfs_excl = described_class.from_hash("zfs" => { "pool/ds" => { "excludes" => "mountpoint" } })
+      bad_per_zfs_excl = described_class.from_hash("zfs" => {"pool/ds" => {"excludes" => "mountpoint"}})
       expect(bad_per_zfs_excl).not_to be_valid
       expect(bad_per_zfs_excl.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/excludes")
 
-      bad_per_zfs_ovr = described_class.from_hash("zfs" => { "pool/ds" => { "overrides" => { "canmount" => 123 } } })
+      bad_per_zfs_ovr = described_class.from_hash("zfs" => {"pool/ds" => {"overrides" => {"canmount" => 123}}})
       expect(bad_per_zfs_ovr).not_to be_valid
       expect(bad_per_zfs_ovr.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/overrides/canmount")
 
-      bad_dest_int = described_class.from_hash("zfs" => { "pool/ds" => { "destination" => 123 } })
+      bad_dest_int = described_class.from_hash("zfs" => {"pool/ds" => {"destination" => 123}})
       expect(bad_dest_int).not_to be_valid
       expect(bad_dest_int.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/destination")
 
-      bad_dest_arr = described_class.from_hash("zfs" => { "pool/ds" => { "destination" => ["backup/a", 456] } })
+      bad_dest_arr = described_class.from_hash("zfs" => {"pool/ds" => {"destination" => ["backup/a", 456]}})
       expect(bad_dest_arr).not_to be_valid
       expect(bad_dest_arr.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/destination")
 
-      bad_src_int = described_class.from_hash("zfs" => { "pool/ds" => { "source" => 123 } })
+      bad_src_int = described_class.from_hash("zfs" => {"pool/ds" => {"source" => 123}})
       expect(bad_src_int).not_to be_valid
       expect(bad_src_int.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/source")
 
-      bad_src_arr = described_class.from_hash("zfs" => { "pool/ds" => { "source" => ["tank/a"] } })
+      bad_src_arr = described_class.from_hash("zfs" => {"pool/ds" => {"source" => ["tank/a"]}})
       expect(bad_src_arr).not_to be_valid
       expect(bad_src_arr.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/source")
     end
@@ -370,8 +370,8 @@ RSpec.describe ZfsMgmt::Config do
           destination = "new@host:tank/dest"
         TOML
 
-        expect($logger).to receive(:warn).with(/remote option is deprecated \(pool\/c\)/)
-        expect($logger).to receive(:warn).with(/remote option is deprecated \(pool\/d\)/)
+        expect(ZfsMgmt.logger).to receive(:warn).with(/remote option is deprecated \(pool\/c\)/)
+        expect(ZfsMgmt.logger).to receive(:warn).with(/remote option is deprecated \(pool\/d\)/)
 
         cfg = described_class.load_dir(dir)
         expect(cfg).to be_valid
@@ -394,7 +394,7 @@ RSpec.describe ZfsMgmt::Config do
         bad_path = File.join(dir, "00-broken.toml")
         File.write(bad_path, "excludes = [unclosed")
 
-        expect($logger).to receive(:error).with(/failed to parse config file/)
+        expect(ZfsMgmt.logger).to receive(:error).with(/failed to parse config file/)
         expect { described_class.load_dir(dir) }.to raise_error(ZfsMgmt::ConfigError, /failed to parse config file/)
       end
     end
@@ -406,14 +406,14 @@ RSpec.describe ZfsMgmt::Config do
           policy = "not-a-policy"
         TOML
 
-        expect($logger).to receive(:error).with(/invalid configuration/)
+        expect(ZfsMgmt.logger).to receive(:error).with(/invalid configuration/)
         expect { described_class.load_dir(dir) }.to raise_error(ZfsMgmt::ConfigError, /invalid configuration/)
       end
     end
 
     it "warns and invalidates unknown top-level and per-dataset config keys" do
-      expect($logger).to receive(:warn).with("unknown config key 'bogus_top'")
-      expect($logger).to receive(:warn).with("unknown config property 'snaphsot' on pool/ds")
+      expect(ZfsMgmt.logger).to receive(:warn).with("unknown config key 'bogus_top'")
+      expect(ZfsMgmt.logger).to receive(:warn).with("unknown config property 'snaphsot' on pool/ds")
 
       cfg = described_class.from_hash(
         "bogus_top" => true,
@@ -528,11 +528,11 @@ RSpec.describe ZfsMgmt::Config do
         "zfs" => {
           "pool" => {
             "excludes" => %w[mountpoint sharenfs],
-            "overrides" => { "canmount" => "noauto", "readonly" => "on" }
+            "overrides" => {"canmount" => "noauto", "readonly" => "on"}
           },
           "pool/child" => {
             "excludes" => %w[**sharenfs quota],
-            "overrides" => { "readonly" => "**", "compression" => "zstd" }
+            "overrides" => {"readonly" => "**", "compression" => "zstd"}
           }
         }
       )
@@ -542,8 +542,8 @@ RSpec.describe ZfsMgmt::Config do
         %w[**sharenfs quota]
       ])
       expect(cfg.zfs_overrides_layers_for("pool/child/grand")).to eq([
-        { "canmount" => "noauto", "readonly" => "on" },
-        { "readonly" => "**", "compression" => "zstd" }
+        {"canmount" => "noauto", "readonly" => "on"},
+        {"readonly" => "**", "compression" => "zstd"}
       ])
 
       props = cfg.zfs_props_for("pool/child/grand")
@@ -580,15 +580,15 @@ RSpec.describe ZfsMgmt::Config do
           "Compression" => "on",
           "ServerAliveInterval" => "60"
         })
-        expect(cfg.zfs["pool/zfs"].ssh_config).to eq({ "ConnectTimeout" => "15" })
+        expect(cfg.zfs["pool/zfs"].ssh_config).to eq({"ConnectTimeout" => "15"})
         expect(cfg.zfs["pool/zfs/zfs2"].ssh_config).to eq({
           "ConnectTimeout" => "15",
           "BatchMode" => "no",
           "Compression" => "yes"
         })
         expect(cfg.zfs_ssh_config_layers_for("pool/zfs/zfs2/sub")).to eq([
-          { "ConnectTimeout" => "15" },
-          { "BatchMode" => "no", "Compression" => "yes" }
+          {"ConnectTimeout" => "15"},
+          {"BatchMode" => "no", "Compression" => "yes"}
         ])
       end
 
@@ -599,14 +599,14 @@ RSpec.describe ZfsMgmt::Config do
           BatchMode = "no"
         TOML
 
-        expect($logger).to receive(:error).with(/invalid configuration.*pool\/zfs\/zfs2.*ssh_config.*is not an object/)
+        expect(ZfsMgmt.logger).to receive(:error).with(/invalid configuration.*pool\/zfs\/zfs2.*ssh_config.*is not an object/)
         expect { described_class.load_dir(dir) }.to raise_error(
           ZfsMgmt::ConfigError,
           /invalid configuration.*pool\/zfs\/zfs2.*ssh_config.*is not an object/
         )
       end
 
-      bad_per_zfs_ssh = described_class.from_hash("zfs" => { "pool/ds" => { "ssh_config" => { "ConnectTimeout" => 10 } } })
+      bad_per_zfs_ssh = described_class.from_hash("zfs" => {"pool/ds" => {"ssh_config" => {"ConnectTimeout" => 10}}})
       expect(bad_per_zfs_ssh).not_to be_valid
       expect(bad_per_zfs_ssh.errors[:zfs].join).to include("pool/ds:", "/zfs/pool~1ds/ssh_config/ConnectTimeout")
     end
@@ -687,14 +687,14 @@ RSpec.describe ZfsMgmt::Config do
     end
 
     it "rejects hold and send_holds enabled together directly, via dataset inheritance, or via top-level hold" do
-      same_ds = described_class.from_hash("zfs" => { "pool/ds" => { "hold" => true, "send_holds" => true } })
+      same_ds = described_class.from_hash("zfs" => {"pool/ds" => {"hold" => true, "send_holds" => true}})
       expect(same_ds).not_to be_valid
       expect(same_ds.errors[:zfs].join).to include("pool/ds:")
 
       inherited_ds = described_class.from_hash(
         "zfs" => {
-          "pool" => { "hold" => true },
-          "pool/ds" => { "send_holds" => true }
+          "pool" => {"hold" => true},
+          "pool/ds" => {"send_holds" => true}
         }
       )
       expect(inherited_ds).not_to be_valid
@@ -702,14 +702,14 @@ RSpec.describe ZfsMgmt::Config do
 
       top_conflict = described_class.from_hash(
         "hold" => true,
-        "zfs" => { "pool/ds" => { "send_holds" => true } }
+        "zfs" => {"pool/ds" => {"send_holds" => true}}
       )
       expect(top_conflict).not_to be_valid
       expect(top_conflict.errors[:zfs].join).to include("pool/ds: hold and send_holds cannot both be enabled")
 
       top_opt_out = described_class.from_hash(
         "hold" => true,
-        "zfs" => { "pool/ds" => { "hold" => false, "send_holds" => true } }
+        "zfs" => {"pool/ds" => {"hold" => false, "send_holds" => true}}
       )
       expect(top_opt_out).to be_valid
     end
@@ -718,7 +718,7 @@ RSpec.describe ZfsMgmt::Config do
   describe "examples/config.toml" do
     it "parses cleanly without warnings and produces a valid Config" do
       sample_path = File.expand_path("../examples/config.toml", __dir__)
-      expect($logger).not_to receive(:warn)
+      expect(ZfsMgmt.logger).not_to receive(:warn)
 
       cfg = described_class.load_files([sample_path])
       expect(cfg).to be_valid
@@ -727,9 +727,9 @@ RSpec.describe ZfsMgmt::Config do
       expect(cfg.hold).to eq(false)
       expect(cfg.hold_tag).to eq("zfsmgmt")
       expect(cfg.excludes).to eq(%w[mountpoint sharenfs sharesmb])
-      expect(cfg.overrides).to eq({ "canmount" => "noauto", "readonly" => "on" })
+      expect(cfg.overrides).to eq({"canmount" => "noauto", "readonly" => "on"})
       expect(cfg.override_options).to eq(["canmount=noauto", "readonly=on"])
-      expect(cfg.ssh_config).to eq({ "Compression" => "yes" })
+      expect(cfg.ssh_config).to eq({"Compression" => "yes"})
       expect(cfg.zfs.keys).to match_array(%w[tank tank/data tank/archive backup/prod backup/prod/data])
       expect(cfg.zfs["backup/prod"].source).to eq("zfs_send@prod.example.com:tank/prod")
       expect(cfg.zfs["backup/prod/data"].recv_enabled).to eq(true)
@@ -744,9 +744,9 @@ RSpec.describe ZfsMgmt::Config do
       expect(cfg.zfs["tank/data"].hold).to eq(true)
       expect(cfg.zfs["tank/data"].hold_tag).to eq("backup_hold")
       expect(cfg.zfs["tank/data"].excludes).to eq(["quota"])
-      expect(cfg.zfs["tank/data"].overrides).to eq({ "canmount" => "**", "compression" => "zstd" })
+      expect(cfg.zfs["tank/data"].overrides).to eq({"canmount" => "**", "compression" => "zstd"})
       expect(cfg.zfs["tank/data"].override_options).to eq(["compression=zstd"])
-      expect(cfg.zfs["tank/data"].ssh_config).to eq({ "ConnectTimeout" => "30" })
+      expect(cfg.zfs["tank/data"].ssh_config).to eq({"ConnectTimeout" => "30"})
       expect(cfg.zfs["tank/archive"].mbuffer).to eq(false)
       expect(cfg.zfs["tank/archive"].destinations).to eq([
         "backup/archive/archive",
@@ -769,26 +769,26 @@ RSpec.describe ZfsMgmt::Config do
 
       snapshot_schema = zfs_schema.dig("properties", "snapshot")
       expect(snapshot_schema["oneOf"]).to eq([
-        { "type" => "boolean" },
-        { "type" => "string", "enum" => %w[recursive local] }
+        {"type" => "boolean"},
+        {"type" => "string", "enum" => %w[recursive local]}
       ])
 
       send_schema = zfs_schema.dig("properties", "send")
       expect(send_schema["oneOf"]).to eq([
-        { "type" => "boolean" },
-        { "type" => "string", "enum" => %w[local] }
+        {"type" => "boolean"},
+        {"type" => "string", "enum" => %w[local]}
       ])
 
       dest_schema = zfs_schema.dig("properties", "destination")
       expect(dest_schema["oneOf"]).to eq([
-        { "type" => "string" },
-        { "type" => "array", "items" => { "type" => "string" } }
+        {"type" => "string"},
+        {"type" => "array", "items" => {"type" => "string"}}
       ])
 
       recv_schema = zfs_schema.dig("properties", "recv")
       expect(recv_schema["oneOf"]).to eq([
-        { "type" => "boolean" },
-        { "type" => "string", "enum" => %w[local] }
+        {"type" => "boolean"},
+        {"type" => "string", "enum" => %w[local]}
       ])
 
       expect(zfs_schema.dig("properties", "source", "type")).to eq("string")
@@ -965,7 +965,7 @@ RSpec.describe ZfsMgmt::Config do
         expect(status.exitstatus).to eq(0), "stderr: #{err}"
         expect(out).to include("OK: #{valid_temp}")
 
-        out, err, status = Open3.capture3(RbConfig.ruby, "-I", lib_dir, zfsmgr_bin, "config", "validate", invalid_file)
+        _, err, status = Open3.capture3(RbConfig.ruby, "-I", lib_dir, zfsmgr_bin, "config", "validate", invalid_file)
         expect(status.exitstatus).to eq(1)
         expect(err).to include("INVALID: #{invalid_file}")
 
@@ -1002,7 +1002,7 @@ RSpec.describe ZfsMgmt::Config do
           "config", "validate", "--all", "--config-dir", dir
         )
         expect(status.exitstatus).to eq(0), "stderr: #{err}"
-        expect(out).to include("OK: #{File.join(dir, '10-valid.toml')}")
+        expect(out).to include("OK: #{File.join(dir, "10-valid.toml")}")
 
         # No files and no --all fails
         _out, _err, status = Open3.capture3(RbConfig.ruby, "-I", lib_dir, zfsmgr_bin, "config", "validate")

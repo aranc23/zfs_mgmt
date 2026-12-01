@@ -1,4 +1,3 @@
-
 module ZfsMgmt::ZfsMgr
   require "zfs_mgmt/zfs_mgr/list"
   require "zfs_mgmt/zfs_mgr/restic"

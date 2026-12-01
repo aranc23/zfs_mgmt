@@ -1,6 +1,4 @@
-# coding: utf-8
-require 'easy_talk'
-require 'set'
+require "easy_talk"
 
 module ZfsMgmt
   class TypedHashBuilder
@@ -10,7 +8,7 @@ module ZfsMgmt
     end
 
     def build
-      schema = { type: 'object' }
+      schema = {type: "object"}
       schema[:description] = @constraints[:description] if @constraints[:description]
       schema[:default] = @constraints[:default] if @constraints.key?(:default)
       value_type = @type.respond_to?(:values) ? @type.values : nil
@@ -23,8 +21,8 @@ module ZfsMgmt
   end
 end
 
-unless EasyTalk::Builders::Registry.registered?('T::Types::TypedHash')
-  EasyTalk::Builders::Registry.register('T::Types::TypedHash', ZfsMgmt::TypedHashBuilder, collection: true)
+unless EasyTalk::Builders::Registry.registered?("T::Types::TypedHash")
+  EasyTalk::Builders::Registry.register("T::Types::TypedHash", ZfsMgmt::TypedHashBuilder, collection: true)
 end
 
 module ZfsMgmt
@@ -32,7 +30,7 @@ module ZfsMgmt
     include EasyTalk::Model
 
     attr_reader :provided_attributes, :destination_base, :destination_explicit_remote,
-                :source_base, :source_explicit_remote
+      :source_base, :source_explicit_remote
 
     SEND_BOOL_PROPS = %i[
       send_intermediary
@@ -70,108 +68,108 @@ module ZfsMgmt
     ).map { |p| "zfsmgmt:#{p}" }.freeze
 
     VALID_CONFIG_KEYS = (
-      VALID_ZFS_PROPS.map { |p| p.sub(/\Azfsmgmt:/, '') } +
+      VALID_ZFS_PROPS.map { |p| p.sub(/\Azfsmgmt:/, "") } +
       %w[name type snapshot_recursive send_enabled recv_enabled]
     ).uniq.freeze
 
     define_schema do
-      title 'Zfs'
-      description 'Encapsulates zfsmgmt:* user properties for a ZFS dataset'
+      title "Zfs"
+      description "Encapsulates zfsmgmt:* user properties for a ZFS dataset"
 
       property :name, String,
-               description: 'Full name of the ZFS dataset (e.g. tank/data)'
+        description: "Full name of the ZFS dataset (e.g. tank/data)"
       property :type, String, optional: true, enum: %w[filesystem volume],
-               description: 'ZFS dataset type (filesystem or volume)'
+        description: "ZFS dataset type (filesystem or volume)"
 
       # Snapshot retention policy properties
       property :manage, T::Boolean, optional: true, default: false,
-               description: 'Whether snapshot retention management is enabled for this dataset'
+        description: "Whether snapshot retention management is enabled for this dataset"
       property :policy, String, optional: true, pattern: '\A(\d+[hdwmyHDWMY])+\z',
-               description: 'Snapshot retention policy specification (e.g. 10y60m104w365d168h)'
-      property :strategy, String, optional: true, enum: %w[oldest youngest], default: 'oldest',
-               description: 'Which snapshot to retain within each policy timeframe'
+        description: "Snapshot retention policy specification (e.g. 10y60m104w365d168h)"
+      property :strategy, String, optional: true, enum: %w[oldest youngest], default: "oldest",
+        description: "Which snapshot to retain within each policy timeframe"
       property :minage, String, optional: true, pattern: '\A\d+[smhdwSMHDW]?\z',
-               description: 'Minimum age before a snapshot is eligible for destruction (e.g. 7D)'
+        description: "Minimum age before a snapshot is eligible for destruction (e.g. 7D)"
       property :matchsnaps, String, optional: true,
-               description: 'Regular expression that snapshot names must match to satisfy retention policy'
+        description: "Regular expression that snapshot names must match to satisfy retention policy"
       property :ignoresnaps, String, optional: true,
-               description: 'Regular expression for snapshot names to ignore during policy evaluation and destruction'
+        description: "Regular expression for snapshot names to ignore during policy evaluation and destruction"
       property :prefersnaps, String, optional: true,
-               description: 'Regular expression for snapshot names preferred when selecting snapshots to retain'
+        description: "Regular expression for snapshot names preferred when selecting snapshots to retain"
 
       # Snapshot creation properties
       property :snapshot, T::Boolean, optional: true, default: false,
-               description: 'Whether snapshots should be created for this dataset'
+        description: "Whether snapshots should be created for this dataset"
       property :snapshot_recursive, T::Boolean, optional: true, default: false,
-               description: 'Whether snapshots should be created recursively (-r) for this dataset'
-      property :snap_prefix, String, optional: true, default: 'zfsmgmt',
-               description: 'Prefix used when naming created snapshots'
-      property :snap_timestamp, String, optional: true, default: '%FT%T%z',
-               description: 'strftime format string used when naming created snapshots'
+        description: "Whether snapshots should be created recursively (-r) for this dataset"
+      property :snap_prefix, String, optional: true, default: "zfsmgmt",
+        description: "Prefix used when naming created snapshots"
+      property :snap_timestamp, String, optional: true, default: "%FT%T%z",
+        description: "strftime format string used when naming created snapshots"
 
       # ZFS send/recv properties
       property :send_enabled, T::Boolean, optional: true, default: false, as: :send,
-               description: 'Whether zfs send is enabled for this dataset'
+        description: "Whether zfs send is enabled for this dataset"
       property :remote, String, optional: true,
-               description: 'DEPRECATED: Remote SSH target for zfs recv (specify remote in destination instead, e.g. user@host:pool/dataset)'
+        description: "DEPRECATED: Remote SSH target for zfs recv (specify remote in destination instead, e.g. user@host:pool/dataset)"
       property :destination, String, optional: true,
-               description: 'Destination ZFS dataset path(s) for zfs send/recv, optionally prefixed with [user@]host: (string or array of strings, e.g. backup/tank or ["backup/tank", "user@host:backup/tank"])'
+        description: 'Destination ZFS dataset path(s) for zfs send/recv, optionally prefixed with [user@]host: (string or array of strings, e.g. backup/tank or ["backup/tank", "user@host:backup/tank"])'
       property :recv_enabled, T::Boolean, optional: true, default: false, as: :recv,
-               description: 'Whether zfs recv is enabled for this dataset'
+        description: "Whether zfs recv is enabled for this dataset"
       property :source, String, optional: true,
-               description: 'Source ZFS dataset path for zfs recv, optionally prefixed with [user@]host: (e.g. tank/data or user@host:tank/data)'
+        description: "Source ZFS dataset path for zfs recv, optionally prefixed with [user@]host: (e.g. tank/data or user@host:tank/data)"
 
       property :send_intermediary, T::Boolean, optional: true, default: false,
-               description: 'Pass -I (intermediary snapshots) to zfs send'
+        description: "Pass -I (intermediary snapshots) to zfs send"
       property :send_backup, T::Boolean, optional: true, default: false,
-               description: 'Pass -b (backup) to zfs send'
+        description: "Pass -b (backup) to zfs send"
       property :send_compressed, T::Boolean, optional: true, default: false,
-               description: 'Pass -c (compressed) to zfs send'
+        description: "Pass -c (compressed) to zfs send"
       property :send_embed, T::Boolean, optional: true, default: false,
-               description: 'Pass -e (embed) to zfs send'
+        description: "Pass -e (embed) to zfs send"
       property :send_holds, T::Boolean, optional: true, default: false,
-               description: 'Pass -h (holds) to zfs send'
+        description: "Pass -h (holds) to zfs send"
       property :send_large_block, T::Boolean, optional: true, default: false,
-               description: 'Pass -L (large block) to zfs send'
+        description: "Pass -L (large block) to zfs send"
       property :send_props, T::Boolean, optional: true, default: false,
-               description: 'Pass -p (properties) to zfs send'
+        description: "Pass -p (properties) to zfs send"
       property :send_raw, T::Boolean, optional: true, default: false,
-               description: 'Pass -w (raw) to zfs send'
+        description: "Pass -w (raw) to zfs send"
       property :send_replicate, T::Boolean, optional: true, default: false,
-               description: 'Pass -R (replicate) to zfs send'
+        description: "Pass -R (replicate) to zfs send"
 
       property :recv_state, T::Boolean, optional: true, default: true,
-               description: 'Pass -s (save partial receive state) to zfs recv'
+        description: "Pass -s (save partial receive state) to zfs recv"
       property :recv_noop, T::Boolean, optional: true, default: false,
-               description: 'Pass -n (noop) to zfs recv'
+        description: "Pass -n (noop) to zfs recv"
       property :recv_drop_holds, T::Boolean, optional: true, default: false,
-               description: 'Pass -h (drop holds) to zfs recv'
+        description: "Pass -h (drop holds) to zfs recv"
       property :recv_unmount, T::Boolean, optional: true, default: false,
-               description: 'Pass -u (unmount) to zfs recv'
+        description: "Pass -u (unmount) to zfs recv"
       property :recv_discard_first, T::Boolean, optional: true, default: false,
-               description: 'Pass -d (discard first path element) to zfs recv'
+        description: "Pass -d (discard first path element) to zfs recv"
       property :recv_force, T::Boolean, optional: true, default: false,
-               description: 'Pass -F (force rollback) to zfs recv'
+        description: "Pass -F (force rollback) to zfs recv"
       property :excludes, T::Array[String], optional: true,
-               description: 'ZFS properties to exclude on zfs recv (-x)'
+        description: "ZFS properties to exclude on zfs recv (-x)"
       property :overrides, T::Hash[String, String], optional: true,
-               description: 'ZFS property overrides to set on zfs recv (-o property=value)'
+        description: "ZFS property overrides to set on zfs recv (-o property=value)"
       property :ssh_config, T::Hash[String, String], optional: true,
-               description: 'SSH options passed via -o option=value (merged with BatchMode=yes default and top-level ssh_config)'
+        description: "SSH options passed via -o option=value (merged with BatchMode=yes default and top-level ssh_config)"
       property :mbuffer, T::Boolean, optional: true, default: true,
-               description: 'Whether to insert mbuffer between zfs send and zfs recv'
+        description: "Whether to insert mbuffer between zfs send and zfs recv"
       property :mbuffer_size, String, optional: true,
-               description: 'Buffer size passed to mbuffer -m option (e.g. 512M, 1G)'
+        description: "Buffer size passed to mbuffer -m option (e.g. 512M, 1G)"
       property :hold, T::Boolean, optional: true, default: false,
-               description: 'Whether to automatically manage ZFS snapshot holds during zfs send/recv'
+        description: "Whether to automatically manage ZFS snapshot holds during zfs send/recv"
       property :hold_tag, String, optional: true, pattern: '\A\S+\z',
-               description: 'ZFS hold tag prefix used for automatic snapshot hold management (defaults to "zfsmgmt"; scoped per transfer leg as <hold_tag>:send:<host>:<dataset> or <hold_tag>:recv:<host>:<dataset>)'
+        description: 'ZFS hold tag prefix used for automatic snapshot hold management (defaults to "zfsmgmt"; scoped per transfer leg as <hold_tag>:send:<host>:<dataset> or <hold_tag>:recv:<host>:<dataset>)'
 
       # Restic backup properties
       property :restic_backup, T::Boolean, optional: true, default: false,
-               description: 'Whether restic backup is enabled for this dataset'
+        description: "Whether restic backup is enabled for this dataset"
       property :restic_repository, String, optional: true,
-               description: 'Target restic repository for backups'
+        description: "Target restic repository for backups"
     end
 
     validate :validate_destination
@@ -230,7 +228,7 @@ module ZfsMgmt
 
       if attrs.key?(:remote) && !attrs[:remote].nil? && !attrs[:remote].to_s.empty?
         remote_val = attrs[:remote].to_s
-        ctx = attrs[:name].nil? || attrs[:name].to_s.empty? ? nil : attrs[:name].to_s
+        ctx = (attrs[:name].nil? || attrs[:name].to_s.empty?) ? nil : attrs[:name].to_s
         ZfsMgmt.warn_deprecated_remote(ctx)
         if @destination_entries && !@destination_entries.empty?
           @destination_entries = @destination_entries.map do |entry|
@@ -307,7 +305,7 @@ module ZfsMgmt
     end
 
     def volume?
-      type == 'volume'
+      type == "volume"
     end
 
     def snapshots
@@ -315,14 +313,12 @@ module ZfsMgmt
 
       @snapshots = ZfsMgmt.zfsget(
         properties: %w[name creation userrefs used written referenced],
-        types: ['snapshot'],
+        types: ["snapshot"],
         zfs: name
       )
     end
 
-    def snapshots=(value)
-      @snapshots = value
-    end
+    attr_writer :snapshots
 
     def snapshots_loaded?
       !@snapshots.nil?
@@ -377,8 +373,8 @@ module ZfsMgmt
       return nil unless base
 
       base_remote, base_path = ZfsMgmt.parse_destination(base)
-      rel = name.include?('/') ? name.split('/', 2).last : nil
-      joined = rel && !rel.empty? ? File.join(base_path, rel) : base_path
+      rel = name.include?("/") ? name.split("/", 2).last : nil
+      joined = (rel && !rel.empty?) ? File.join(base_path, rel) : base_path
       ZfsMgmt.format_destination(base_remote, joined)
     end
 
@@ -416,84 +412,84 @@ module ZfsMgmt
     end
 
     def self.relative_path_for(name, prop_src)
-      if prop_src == 'local'
+      if prop_src == "local"
         File.basename(name)
       elsif prop_src && (m = /\Ainherited from (.+)\z/.match(prop_src))
-        File.join(File.basename(m[1]), name.sub(m[1], ''))
+        File.join(File.basename(m[1]), name.sub(m[1], ""))
       end
     end
 
     def self.warn_unknown_zfs_props(name, props)
       props.each_key do |key|
         key_str = key.to_s
-        next unless key_str.start_with?('zfsmgmt:')
-        next if key_str.end_with?('@source')
+        next unless key_str.start_with?("zfsmgmt:")
+        next if key_str.end_with?("@source")
         next if VALID_ZFS_PROPS.include?(key_str)
 
-        target = name.nil? || name.empty? ? '' : " on #{name}"
-        $logger&.warn("unknown zfsmgmt property '#{key_str}'#{target}")
+        target = (name.nil? || name.empty?) ? "" : " on #{name}"
+        ZfsMgmt.logger&.warn("unknown zfsmgmt property '#{key_str}'#{target}")
       end
     end
 
     def self.from_zfs_props(name, props = {}, config_merged: false, raw_zfs_props: nil)
       props ||= {}
       warn_unknown_zfs_props(name, props)
-      attrs = { name: name, config_merged: config_merged }
-      attrs[:type] = props['type'] if props.key?('type')
+      attrs = {name: name, config_merged: config_merged}
+      attrs[:type] = props["type"] if props.key?("type")
 
-      attrs[:manage] = ZfsMgmt.prop_on?(props['zfsmgmt:manage'])
-      attrs[:policy] = props['zfsmgmt:policy'] if props.key?('zfsmgmt:policy')
-      attrs[:strategy] = props['zfsmgmt:strategy'] if props.key?('zfsmgmt:strategy')
-      attrs[:minage] = props['zfsmgmt:minage'] if props.key?('zfsmgmt:minage')
-      attrs[:matchsnaps] = props['zfsmgmt:matchsnaps'] if props.key?('zfsmgmt:matchsnaps')
-      attrs[:ignoresnaps] = props['zfsmgmt:ignoresnaps'] if props.key?('zfsmgmt:ignoresnaps')
-      attrs[:prefersnaps] = props['zfsmgmt:prefersnaps'] if props.key?('zfsmgmt:prefersnaps')
+      attrs[:manage] = ZfsMgmt.prop_on?(props["zfsmgmt:manage"])
+      attrs[:policy] = props["zfsmgmt:policy"] if props.key?("zfsmgmt:policy")
+      attrs[:strategy] = props["zfsmgmt:strategy"] if props.key?("zfsmgmt:strategy")
+      attrs[:minage] = props["zfsmgmt:minage"] if props.key?("zfsmgmt:minage")
+      attrs[:matchsnaps] = props["zfsmgmt:matchsnaps"] if props.key?("zfsmgmt:matchsnaps")
+      attrs[:ignoresnaps] = props["zfsmgmt:ignoresnaps"] if props.key?("zfsmgmt:ignoresnaps")
+      attrs[:prefersnaps] = props["zfsmgmt:prefersnaps"] if props.key?("zfsmgmt:prefersnaps")
 
       # Interpret zfsmgmt:snapshot taking its @source into account
-      snap_val = props['zfsmgmt:snapshot']
-      snap_src = props['zfsmgmt:snapshot@source']
+      snap_val = props["zfsmgmt:snapshot"]
+      snap_src = props["zfsmgmt:snapshot@source"]
       if ZfsMgmt.prop_on?(snap_val)
         attrs[:snapshot] = true
         attrs[:snapshot_recursive] = false
       elsif %w[recursive local].include?(snap_val) && %w[local received].include?(snap_src)
         attrs[:snapshot] = true
-        attrs[:snapshot_recursive] = (snap_val == 'recursive')
+        attrs[:snapshot_recursive] = (snap_val == "recursive")
       else
         attrs[:snapshot] = false
         attrs[:snapshot_recursive] = false
       end
 
-      attrs[:snap_prefix] = props['zfsmgmt:snap_prefix'] if props.key?('zfsmgmt:snap_prefix')
-      attrs[:snap_timestamp] = props['zfsmgmt:snap_timestamp'] if props.key?('zfsmgmt:snap_timestamp')
+      attrs[:snap_prefix] = props["zfsmgmt:snap_prefix"] if props.key?("zfsmgmt:snap_prefix")
+      attrs[:snap_timestamp] = props["zfsmgmt:snap_timestamp"] if props.key?("zfsmgmt:snap_timestamp")
 
       # Interpret zfsmgmt:send and zfsmgmt:send_replicate taking @source into account
-      send_val = props['zfsmgmt:send']
-      send_src = props['zfsmgmt:send@source']
-      rep_val = props['zfsmgmt:send_replicate']
-      rep_src = props['zfsmgmt:send_replicate@source']
+      send_val = props["zfsmgmt:send"]
+      send_src = props["zfsmgmt:send@source"]
+      rep_val = props["zfsmgmt:send_replicate"]
+      rep_src = props["zfsmgmt:send_replicate@source"]
 
-      replicated_descendant = ZfsMgmt.prop_on?(rep_val) && !rep_src.nil? && rep_src != 'local'
+      replicated_descendant = ZfsMgmt.prop_on?(rep_val) && !rep_src.nil? && rep_src != "local"
       attrs[:send_replicate] = ZfsMgmt.prop_on?(rep_val) && !replicated_descendant
 
       attrs[:send_enabled] =
-        if send_src == 'received' || replicated_descendant
+        if send_src == "received" || replicated_descendant
           false
         elsif ZfsMgmt.prop_on?(send_val)
           true
-        elsif send_val == 'local' && send_src == 'local'
+        elsif send_val == "local" && send_src == "local"
           true
         else
           false
         end
 
-      attrs[:remote] = props['zfsmgmt:remote'] if props.key?('zfsmgmt:remote')
+      attrs[:remote] = props["zfsmgmt:remote"] if props.key?("zfsmgmt:remote")
 
       # Interpret zfsmgmt:destination taking @source into account
-      if props.key?('zfsmgmt:destination')
-        raw_dest_prop = props['zfsmgmt:destination']
+      if props.key?("zfsmgmt:destination")
+        raw_dest_prop = props["zfsmgmt:destination"]
         dest_bases = ZfsMgmt.parse_destinations(raw_dest_prop)
-        dest_src = props['zfsmgmt:destination@source']
-        prop_remote = props['zfsmgmt:remote']
+        dest_src = props["zfsmgmt:destination@source"]
+        prop_remote = props["zfsmgmt:remote"]
         prop_remote = nil if prop_remote && prop_remote.to_s.empty?
         rel = relative_path_for(name, dest_src)
         if rel && !dest_bases.empty?
@@ -509,32 +505,36 @@ module ZfsMgmt
           as_array = raw_dest_prop.is_a?(Array) || entries.length > 1
           attrs[:destination] = as_array ? entries.map { |e| e[:resolved] } : entries.first[:resolved]
           attrs[:destination_base] = as_array ? entries.map { |e| e[:base] } : entries.first[:base]
-          attrs[:destination_explicit_remote] = entries.length == 1 ? entries.first[:explicit_remote] : nil
+          attrs[:destination_explicit_remote] = (entries.length == 1) ? entries.first[:explicit_remote] : nil
           attrs[:destination_entries] = entries
           attrs[:destination_relative_path] = rel
         end
       end
 
       # Interpret zfsmgmt:recv taking @source into account
-      recv_val = props['zfsmgmt:recv']
-      recv_src = props['zfsmgmt:recv@source']
+      recv_val = props["zfsmgmt:recv"]
+      recv_src = props["zfsmgmt:recv@source"]
       attrs[:recv_enabled] =
-        if recv_src == 'received' || replicated_descendant
+        if recv_src == "received" || replicated_descendant
           false
         elsif ZfsMgmt.prop_on?(recv_val)
           true
-        elsif recv_val == 'local' && recv_src == 'local'
+        elsif recv_val == "local" && recv_src == "local"
           true
         else
           false
         end
-      attrs[:recv_local_only] = (recv_val == 'local' && recv_src == 'local' && attrs[:recv_enabled])
-      attrs[:raw_zfs_props] = (raw_zfs_props.nil? ? (config_merged ? {} : props.dup) : raw_zfs_props.dup)
+      attrs[:recv_local_only] = (recv_val == "local" && recv_src == "local" && attrs[:recv_enabled])
+      attrs[:raw_zfs_props] = (if raw_zfs_props.nil?
+                                 config_merged ? {} : props.dup
+                               else
+                                 raw_zfs_props.dup
+      end)
 
       # Interpret zfsmgmt:source taking @source into account
-      if props.key?('zfsmgmt:source')
-        raw_source_prop = props['zfsmgmt:source']
-        source_src = props['zfsmgmt:source@source']
+      if props.key?("zfsmgmt:source")
+        raw_source_prop = props["zfsmgmt:source"]
+        source_src = props["zfsmgmt:source@source"]
         rel = relative_path_for(name, source_src)
         if rel && raw_source_prop.is_a?(String) && !raw_source_prop.strip.empty?
           source_base = raw_source_prop.strip
@@ -551,34 +551,34 @@ module ZfsMgmt
         attrs[prop] = ZfsMgmt.prop_on?(props[key]) if props.key?(key)
       end
 
-      attrs[:recv_state] = !ZfsMgmt.prop_off?(props['zfsmgmt:recv_state']) if props.key?('zfsmgmt:recv_state')
+      attrs[:recv_state] = !ZfsMgmt.prop_off?(props["zfsmgmt:recv_state"]) if props.key?("zfsmgmt:recv_state")
 
       RECV_BOOL_PROPS.each do |prop|
         key = "zfsmgmt:#{prop}"
         attrs[prop] = ZfsMgmt.prop_on?(props[key]) if props.key?(key)
       end
 
-      if props.key?('zfsmgmt:excludes')
-        attrs[:excludes] = ZfsMgmt.parse_excludes(props['zfsmgmt:excludes'])
+      if props.key?("zfsmgmt:excludes")
+        attrs[:excludes] = ZfsMgmt.parse_excludes(props["zfsmgmt:excludes"])
       end
 
-      if props.key?('zfsmgmt:overrides')
+      if props.key?("zfsmgmt:overrides")
         ctx = (name.nil? || name.empty?) ? nil : name
-        attrs[:overrides] = ZfsMgmt.parse_overrides(props['zfsmgmt:overrides'], context: ctx)
+        attrs[:overrides] = ZfsMgmt.parse_overrides(props["zfsmgmt:overrides"], context: ctx)
       end
 
-      if props.key?('zfsmgmt:ssh_config')
+      if props.key?("zfsmgmt:ssh_config")
         ctx = (name.nil? || name.empty?) ? nil : name
-        attrs[:ssh_config] = ZfsMgmt.parse_ssh_config(props['zfsmgmt:ssh_config'], context: ctx)
+        attrs[:ssh_config] = ZfsMgmt.parse_ssh_config(props["zfsmgmt:ssh_config"], context: ctx)
       end
 
-      attrs[:mbuffer] = !ZfsMgmt.prop_off?(props['zfsmgmt:mbuffer']) if props.key?('zfsmgmt:mbuffer')
-      attrs[:mbuffer_size] = props['zfsmgmt:mbuffer_size'] if props.key?('zfsmgmt:mbuffer_size')
-      attrs[:hold] = ZfsMgmt.prop_on?(props['zfsmgmt:hold']) if props.key?('zfsmgmt:hold')
-      attrs[:hold_tag] = props['zfsmgmt:hold_tag'] if props.key?('zfsmgmt:hold_tag')
+      attrs[:mbuffer] = !ZfsMgmt.prop_off?(props["zfsmgmt:mbuffer"]) if props.key?("zfsmgmt:mbuffer")
+      attrs[:mbuffer_size] = props["zfsmgmt:mbuffer_size"] if props.key?("zfsmgmt:mbuffer_size")
+      attrs[:hold] = ZfsMgmt.prop_on?(props["zfsmgmt:hold"]) if props.key?("zfsmgmt:hold")
+      attrs[:hold_tag] = props["zfsmgmt:hold_tag"] if props.key?("zfsmgmt:hold_tag")
 
-      attrs[:restic_backup] = ZfsMgmt.prop_on?(props['zfsmgmt:restic_backup']) if props.key?('zfsmgmt:restic_backup')
-      attrs[:restic_repository] = props['zfsmgmt:restic_repository'] if props.key?('zfsmgmt:restic_repository')
+      attrs[:restic_backup] = ZfsMgmt.prop_on?(props["zfsmgmt:restic_backup"]) if props.key?("zfsmgmt:restic_backup")
+      attrs[:restic_repository] = props["zfsmgmt:restic_repository"] if props.key?("zfsmgmt:restic_repository")
 
       new(attrs)
     end
@@ -591,61 +591,61 @@ module ZfsMgmt
       valid = destination.is_a?(String) || (destination.is_a?(Array) && destination.all? { |item| item.is_a?(String) })
       return if valid
 
-      errors.add(:destination, 'must be a string or an array of strings')
+      errors.add(:destination, "must be a string or an array of strings")
     end
 
     def validate_source
       return if source.nil? || source.is_a?(String)
 
-      errors.add(:source, 'must be a string')
+      errors.add(:source, "must be a string")
     end
 
     def validate_excludes
       return if excludes.nil?
 
       unless excludes.is_a?(Array) && excludes.all? { |item| item.is_a?(String) }
-        errors.add(:excludes, 'must be an array of strings')
+        errors.add(:excludes, "must be an array of strings")
       end
     end
 
     def validate_overrides
-      validate_string_hash(:overrides, overrides, 'hash of property=value pairs')
+      validate_string_hash(:overrides, overrides, "hash of property=value pairs")
     end
 
     def validate_ssh_config
-      validate_string_hash(:ssh_config, ssh_config, 'hash of option=value pairs')
+      validate_string_hash(:ssh_config, ssh_config, "hash of option=value pairs")
     end
 
     def validate_mbuffer
       return if mbuffer.nil? || mbuffer == true || mbuffer == false
 
-      errors.add(:mbuffer, 'must be a boolean')
+      errors.add(:mbuffer, "must be a boolean")
     end
 
     def validate_mbuffer_size
       return if mbuffer_size.nil? || mbuffer_size.is_a?(String)
 
-      errors.add(:mbuffer_size, 'must be a string')
+      errors.add(:mbuffer_size, "must be a string")
     end
 
     def validate_hold
       return if hold.nil? || hold == true || hold == false
 
-      errors.add(:hold, 'must be a boolean')
+      errors.add(:hold, "must be a boolean")
     end
 
     def validate_hold_tag
       return if hold_tag.nil?
 
       unless hold_tag.is_a?(String) && !hold_tag.empty? && !hold_tag.match?(/\s/)
-        errors.add(:hold_tag, 'must be a non-empty string without whitespace')
+        errors.add(:hold_tag, "must be a non-empty string without whitespace")
       end
     end
 
     def validate_hold_mutual_exclusion
       return unless hold == true && send_holds == true
 
-      errors.add(:hold, 'cannot be enabled together with send_holds')
+      errors.add(:hold, "cannot be enabled together with send_holds")
     end
 
     def validate_string_hash(attr, value, expected_desc)

@@ -1,0 +1,8 @@
+default_ignores: false
+ignore:
+  - ".git/**/*"
+  - "node_modules/**/*"
+  - "vendor/**/*"
+  - "coverage/**/*"
+  - "pkg/**/*"
+  - "tmp/**/*"

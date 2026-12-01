@@ -3,11 +3,11 @@
 class ZfsMgmt::ZfsMgr::Recv < Thor
   extend ZfsMgmt::ZfsMgr::TransferOptions
 
-  class_option :filter, :type => :string, :default => '.+',
-               :desc => 'only act on zfs matching this regexp'
+  class_option :filter, type: :string, default: ".+",
+    desc: "only act on zfs matching this regexp"
   desc "all", "receive all zfs configured via user properties"
   define_transfer_options
-  def all()
+  def all
     ZfsMgmt.set_log_level(options[:loglevel])
     ZfsMgmt.global_options = options
     ZfsMgmt.load_config

@@ -1,5 +1,6 @@
 require "bundler/gem_tasks"
 require "rspec/core/rake_task"
+require "standard/rake"
 
 RSpec::Core::RakeTask.new(:spec)
 
@@ -19,11 +20,11 @@ namespace :schema do
 end
 
 desc "Generate JSON Schema for zfsmgr config files"
-task :schema => "schema:generate"
+task schema: "schema:generate"
 
 namespace :install do
   desc "Build and install zfs_mgmt into BINDIR (default: /usr/bin) with compatibility symlink in COMPAT_BINDIR (default: /usr/local/bin)"
-  task :system => :build do
+  task system: :build do
     require "fileutils"
     $LOAD_PATH.unshift(File.expand_path("lib", __dir__))
     require "zfs_mgmt/version"
@@ -48,4 +49,4 @@ namespace :install do
   end
 end
 
-task :default => :spec
+task default: :spec

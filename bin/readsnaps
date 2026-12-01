@@ -1,4 +1,4 @@
 #!/usr/bin/env ruby
 
-require 'zfs_mgmt'
-print ZfsMgmt.readsnaps()
+require "zfs_mgmt"
+print ZfsMgmt.readsnaps
