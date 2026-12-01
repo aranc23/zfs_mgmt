@@ -257,6 +257,19 @@ file { '/etc/zfsmgr/50-puppet.toml':
 }
 ```
 
+### Inspecting Derived Configuration
+
+Inspect the effective per-dataset configuration (combining ZFS dataset user properties, inheritance, top-level config, and per-dataset TOML config files) with `zfsmgr config show`:
+
+    $ zfsmgr config show
+    $ zfsmgr config show --filter '^tank/'
+    $ zfsmgr config show --format toml
+    $ zfsmgr config show --all
+
+- Default `--format table` prints one table per dataset with a dataset-name header and `property`, `value`, `source` (`local`, `inherited from <ancestor>`, `received`, `top-level`, `default`), and `origin` (config file path, `zfs property`, `zfs`, `default`) columns.
+- `--format toml` renders each dataset's derived `ZfsMgmt::Zfs` configuration as TOML without source/origin metadata.
+- Pass `--all` (`-a`) to include unset and false default properties.
+
 ## zfs user properties
 
 Destruction of zfs snapshots is based on the following zfs user

@@ -1083,4 +1083,207 @@ RSpec.describe ZfsMgmt::Config do
       end
     end
   end
+
+  describe "ZfsMgmt.config_show and zfsmgr config show" do
+    let(:lib_dir) { File.expand_path("../lib", __dir__) }
+    let(:zfsmgr_bin) { File.expand_path("../bin/zfsmgr", __dir__) }
+
+    it "shows derived per-dataset configuration with source and origin provenance in table format" do
+      require "stringio"
+
+      Dir.mktmpdir do |dir|
+        base_file = File.join(dir, "00-base.toml")
+        local_file = File.join(dir, "50-local.toml")
+
+        File.write(base_file, <<~TOML)
+          mbuffer_size = "512M"
+          excludes = ["mountpoint"]
+
+          [overrides]
+          canmount = "noauto"
+
+          [ssh_config]
+          Compression = "yes"
+        TOML
+
+        File.write(local_file, <<~TOML)
+          [zfs."tank"]
+          manage = true
+          snapshot = "recursive"
+
+          [zfs."tank/data"]
+          send = true
+          destination = ["backup/tank", "zfs_recv@dr.example.com:offsite/tank"]
+          excludes = ["quota"]
+
+          [zfs."tank/data".overrides]
+          compression = "zstd"
+
+          [zfs."tank/rep"]
+          send_replicate = true
+          destination = "backup/rep"
+
+          [zfs."backup/pull"]
+          recv = true
+          source = "prod:tank/pull"
+        TOML
+
+        ZfsMgmt.config = described_class.load_dir(dir)
+
+        local_datasets = {
+          "tank" => {
+            "type" => "filesystem",
+            "zfsmgmt:policy" => "7d",
+            "zfsmgmt:policy@source" => "local"
+          },
+          "tank/data" => {
+            "type" => "filesystem",
+            "zfsmgmt:policy" => "7d",
+            "zfsmgmt:policy@source" => "inherited from tank",
+            "zfsmgmt:overrides" => "readonly=on",
+            "zfsmgmt:overrides@source" => "local"
+          },
+          "tank/rep" => {
+            "type" => "filesystem"
+          },
+          "tank/rep/child" => {
+            "type" => "filesystem",
+            "zfsmgmt:send" => "true",
+            "zfsmgmt:send@source" => "local"
+          }
+        }
+
+        out = StringIO.new
+        ZfsMgmt.config_show(local_datasets: local_datasets, out: out)
+        output = out.string
+
+        expect(output).to include("tank/data")
+        expect(output).to include("backup/pull")
+        expect(output).to include("| property")
+        expect(output).to include("| manage")
+        expect(output).to include("| true")
+        expect(output).to include("| inherited from tank")
+        expect(output).to include(local_file)
+        expect(output).to include(base_file)
+        expect(output).to include("| policy")
+        expect(output).to include("| zfs property")
+        expect(output).to include("| mbuffer_size")
+        expect(output).to include("| 512M")
+        expect(output).to include("| top-level")
+        expect(output).to include("| recv_state")
+        expect(output).to include("| default")
+        expect(output).to include("mountpoint, quota")
+        expect(output).to include("readonly=on, canmount=noauto, compression=zstd")
+        expect(output).to include("BatchMode=yes, Compression=yes")
+        expect(output).to include("backup/tank/data, zfs_recv@dr.example.com:offsite/tank/data")
+
+        # Inherited send_replicate disables send on descendants
+        child_entry = ZfsMgmt.derived_config_for("tank/rep/child", local_datasets["tank/rep/child"])
+        send_row = child_entry[:properties].find { |r| r[:property] == "send" }
+        expect(send_row[:value]).to eq(false)
+        expect(send_row[:source]).to eq("inherited from tank/rep (send_replicate)")
+        expect(send_row[:origin]).to eq(local_file)
+      end
+    end
+
+    it "supports --filter and --all options" do
+      require "stringio"
+
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "10-main.toml"), <<~TOML)
+          [zfs."tank/a"]
+          manage = true
+          policy = "7d"
+
+          [zfs."tank/b"]
+          manage = true
+          policy = "30d"
+        TOML
+        ZfsMgmt.config = described_class.load_dir(dir)
+
+        local_datasets = {
+          "tank/a" => {"type" => "filesystem"},
+          "tank/b" => {"type" => "filesystem"}
+        }
+
+        filtered_out = StringIO.new
+        ZfsMgmt.config_show(filter: "^tank/a$", local_datasets: local_datasets, out: filtered_out)
+        expect(filtered_out.string).to include("tank/a")
+        expect(filtered_out.string).not_to include("tank/b")
+        expect(filtered_out.string).not_to include("| hold")
+
+        all_out = StringIO.new
+        ZfsMgmt.config_show(filter: "^tank/a$", show_all: true, local_datasets: local_datasets, out: all_out)
+        expect(all_out.string).to include("| hold")
+        expect(all_out.string).to include("| send_raw")
+        expect(all_out.string).to include("| hold_tag")
+      end
+    end
+
+    it "renders valid TOML matching schema/config.schema.json when format is toml" do
+      require "stringio"
+
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, "00-base.toml"), <<~TOML)
+          mbuffer_size = "512M"
+          excludes = ["mountpoint"]
+
+          [overrides]
+          canmount = "noauto"
+        TOML
+        File.write(File.join(dir, "50-local.toml"), <<~TOML)
+          [zfs."tank"]
+          manage = true
+
+          [zfs."tank/data"]
+          send = true
+          destination = ["backup/tank", "dr:offsite/tank"]
+
+          [zfs."tank/data".overrides]
+          compression = "zstd"
+        TOML
+        ZfsMgmt.config = described_class.load_dir(dir)
+
+        local_datasets = {
+          "tank/data" => {
+            "type" => "filesystem",
+            "zfsmgmt:policy" => "7d",
+            "zfsmgmt:policy@source" => "inherited from tank"
+          }
+        }
+
+        toml_out = StringIO.new
+        ZfsMgmt.config_show(filter: "^tank/data$", format: "toml", local_datasets: local_datasets, out: toml_out)
+        toml_str = toml_out.string
+
+        expect(toml_str).to include('[zfs."tank/data"]')
+        expect(toml_str).to include('[zfs."tank/data".overrides]')
+        expect(toml_str).to include('[zfs."tank/data".ssh_config]')
+        expect(toml_str).not_to include("inherited from")
+        expect(toml_str).not_to include("00-base.toml")
+
+        parsed = Tomlrb.parse(toml_str)
+        expect(described_class.validate_schema(parsed)).to eq([])
+        expect(parsed["zfs"]["tank/data"]["manage"]).to eq(true)
+        expect(parsed["zfs"]["tank/data"]["policy"]).to eq("7d")
+        expect(parsed["zfs"]["tank/data"]["send"]).to eq(true)
+        expect(parsed["zfs"]["tank/data"]["destination"]).to eq(["backup/tank/data", "dr:offsite/tank/data"])
+        expect(parsed["zfs"]["tank/data"]["excludes"]).to eq(["mountpoint"])
+        expect(parsed["zfs"]["tank/data"]["overrides"]).to eq("canmount" => "noauto", "compression" => "zstd")
+      end
+    end
+
+    it "dispatches `zfsmgr config show` CLI options to ZfsMgmt.config_show and appears in CLI help" do
+      require "open3"
+      require "rbconfig"
+
+      allow(ZfsMgmt).to receive(:load_config)
+      expect(ZfsMgmt).to receive(:config_show).with(filter: "^tank/", format: "toml", show_all: true)
+      ZfsMgmt::ZfsMgr::Config.start(["show", "--filter", "^tank/", "--format", "toml", "--all"])
+
+      help_out, help_err, help_status = Open3.capture3(RbConfig.ruby, "-I", lib_dir, zfsmgr_bin, "help", "config")
+      expect(help_status.success?).to eq(true), "stderr: #{help_err}"
+      expect(help_out).to include("zfsmgr config show")
+    end
+  end
 end
