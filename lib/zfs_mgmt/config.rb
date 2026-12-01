@@ -40,8 +40,9 @@ module ZfsMgmt
     validate :validate_with_json_schemer
     validate :validate_hold_mutual_exclusion
 
-    def initialize(attributes = {})
+    def initialize(attributes = {}, file_sources: nil)
       @raw_zfs = {}
+      @file_sources = file_sources
       @raw_attributes = normalize_raw_attributes(attributes || {})
       raw_attrs = (attributes || {}).each_with_object({}) { |(k, v), h| h[k.to_s] = v }
 
@@ -120,6 +121,83 @@ module ZfsMgmt
 
     def zfs_ssh_config_layers_for(dataset_name)
       zfs_hash_layers_for(dataset_name, "ssh_config")
+    end
+
+    def top_level_origin_for(key)
+      key_str = key.to_s
+      return nil unless @raw_attributes.is_a?(Hash) && @raw_attributes.key?(key_str)
+
+      val = @raw_attributes[key_str]
+      if %w[excludes overrides ssh_config].include?(key_str)
+        return nil if val.nil? || (val.respond_to?(:empty?) && val.empty?)
+      elsif %w[mbuffer_size hold_tag].include?(key_str)
+        return nil if val.nil? || val.to_s.empty?
+      elsif val.nil?
+        return nil
+      end
+
+      src = @file_sources&.dig(:top_level, key_str)
+      if src.is_a?(Hash)
+        paths = src.values.uniq
+        paths.empty? ? "config" : paths.join(", ")
+      else
+        src || "config"
+      end
+    end
+
+    def zfs_prop_origin_for(dataset_name, prop_key)
+      key_str = prop_key.to_s
+      winner = nil
+
+      dataset_ancestors(dataset_name).each do |ancestor|
+        raw_entry = @raw_zfs[ancestor]
+        next unless raw_entry
+
+        matched_key = match_zfs_entry_key(raw_entry, ancestor, dataset_name, key_str)
+        next unless matched_key
+
+        origin = @file_sources&.dig(:zfs, ancestor, matched_key) || "config"
+        winner = {
+          source: (ancestor == dataset_name) ? "local" : "inherited from #{ancestor}",
+          origin: origin,
+          ancestor: ancestor
+        }
+      end
+
+      winner
+    end
+
+    def zfs_layer_sources_for(dataset_name, key)
+      key_str = key.to_s
+      layers = []
+
+      dataset_ancestors(dataset_name).each do |ancestor|
+        raw_entry = @raw_zfs[ancestor]
+        next unless raw_entry
+
+        val = raw_entry[key_str]
+        next if val.nil?
+        if key_str == "excludes"
+          next unless val.is_a?(Array) && !val.empty? && val.all? { |item| item.is_a?(String) }
+        else
+          next unless val.is_a?(Hash) && !val.empty? && val.all? { |ok, ov| ok.is_a?(String) && ov.is_a?(String) }
+        end
+
+        src_entry = @file_sources&.dig(:zfs, ancestor, key_str)
+        origin = if src_entry.is_a?(Hash)
+          paths = src_entry.values.uniq
+          paths.empty? ? "config" : paths.join(", ")
+        else
+          src_entry || "config"
+        end
+
+        layers << {
+          source: (ancestor == dataset_name) ? "local" : "inherited from #{ancestor}",
+          origin: origin
+        }
+      end
+
+      layers
     end
 
     def zfs_props_for(dataset_name)
@@ -305,6 +383,7 @@ module ZfsMgmt
 
     def self.load_files(paths)
       merged = {}
+      file_sources = {top_level: {}, zfs: {}}
       paths.sort.each do |path|
         begin
           parsed = Tomlrb.load_file(path)
@@ -322,10 +401,11 @@ module ZfsMgmt
           raise ConfigError, "invalid config file #{path}: expected top-level table"
         end
 
+        record_file_sources(file_sources, parsed, path)
         DeepMerge.deep_merge!(parsed, merged, overwrite_arrays: true)
       end
 
-      config = from_hash(merged)
+      config = new(merged, file_sources: file_sources)
       unless config.valid?
         msg = "invalid configuration: #{config.errors.full_messages.join("; ")}"
         ZfsMgmt.logger&.error(msg)
@@ -356,7 +436,60 @@ module ZfsMgmt
       json_schemer.validate(data).map { |err| err["error"] || JSONSchemer::Errors.pretty(err) }
     end
 
+    def self.record_file_sources(file_sources, parsed, path)
+      parsed.each do |k, v|
+        k_str = k.to_s
+        if k_str == "zfs" && v.is_a?(Hash)
+          v.each do |ds_name, ds_hash|
+            next unless ds_hash.is_a?(Hash)
+
+            ds_sources = (file_sources[:zfs][ds_name.to_s] ||= {})
+            ds_hash.each do |dk, dv|
+              dk_str = dk.to_s
+              if (dk_str == "overrides" || dk_str == "ssh_config") && dv.is_a?(Hash)
+                sub_sources = ds_sources[dk_str].is_a?(Hash) ? ds_sources[dk_str] : (ds_sources[dk_str] = {})
+                dv.each_key { |subk| sub_sources[subk.to_s] = path }
+              else
+                ds_sources[dk_str] = path
+              end
+            end
+          end
+        elsif (k_str == "overrides" || k_str == "ssh_config") && v.is_a?(Hash)
+          sub_sources = file_sources[:top_level][k_str].is_a?(Hash) ? file_sources[:top_level][k_str] : (file_sources[:top_level][k_str] = {})
+          v.each_key { |subk| sub_sources[subk.to_s] = path }
+        else
+          file_sources[:top_level][k_str] = path
+        end
+      end
+    end
+    private_class_method :record_file_sources
+
     private
+
+    def match_zfs_entry_key(raw_entry, ancestor, dataset_name, key_str)
+      case key_str
+      when "type"
+        (ancestor == dataset_name && !raw_entry["type"].nil?) ? "type" : nil
+      when "send"
+        %w[send send_enabled].find { |k| !raw_entry[k].nil? }
+      when "recv"
+        %w[recv recv_enabled].find { |k| !raw_entry[k].nil? }
+      when "snapshot"
+        if !raw_entry["snapshot"].nil?
+          "snapshot"
+        elsif raw_entry["snapshot_recursive"] == true
+          "snapshot_recursive"
+        end
+      when "snapshot_recursive"
+        if !raw_entry["snapshot_recursive"].nil?
+          "snapshot_recursive"
+        elsif raw_entry["snapshot"] == "recursive"
+          "snapshot"
+        end
+      else
+        raw_entry[key_str].nil? ? nil : key_str
+      end
+    end
 
     def normalize_raw_attributes(value)
       case value

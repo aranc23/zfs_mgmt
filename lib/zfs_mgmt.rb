@@ -106,6 +106,17 @@ module ZfsMgmt
   DEFAULT_SSH_CONFIG = {"BatchMode" => "yes"}.freeze
   DEFAULT_HOLD_TAG = "zfsmgmt".freeze
   MAX_HOLD_TAG_LENGTH = 200
+  CONFIG_SHOW_PROPERTIES = %w[
+    type
+    manage policy strategy minage matchsnaps ignoresnaps prefersnaps
+    snapshot snapshot_recursive snap_prefix snap_timestamp
+    send remote destination recv source
+    send_intermediary send_backup send_compressed send_embed send_holds send_large_block send_props send_raw send_replicate
+    recv_state recv_noop recv_drop_holds recv_unmount recv_discard_first recv_force
+    excludes overrides ssh_config
+    mbuffer mbuffer_size hold hold_tag
+    restic_backup restic_repository
+  ].freeze
 
   def self.parse_kv_entry(entry, context: nil, label: "override")
     str = entry.to_s.strip
@@ -360,6 +371,255 @@ module ZfsMgmt
 
     all_valid
   end
+
+  def self.derived_config_for(zfs_name, raw_zfs_props = {}, show_all: false)
+    raw_props = raw_zfs_props || {}
+    merged_props = merge_config_props(zfs_name, raw_props)
+    zfs = ZfsMgmt::Zfs.from_zfs_props(zfs_name, merged_props, config_merged: !config.nil?, raw_zfs_props: raw_props)
+
+    rows = CONFIG_SHOW_PROPERTIES.each_with_object([]) do |prop_name, acc|
+      row = build_config_show_row(zfs_name, zfs, raw_props, merged_props, prop_name, show_all: show_all)
+      next if !show_all && !config_row_active?(row)
+
+      acc << row
+    end
+
+    {name: zfs_name, zfs: zfs, properties: rows}
+  end
+
+  def self.config_show_entries(filter: ".+", show_all: false, local_datasets: nil)
+    datasets = local_datasets.nil? ? zfsget(properties: ["all"]) : local_datasets
+    all_names = datasets.keys.dup
+    if config && config.zfs.is_a?(Hash)
+      config.zfs.each_key do |ds_name|
+        all_names << ds_name unless datasets.key?(ds_name)
+      end
+    end
+
+    all_names.uniq
+      .select { |name| match_filter?(name, filter) }
+      .sort
+      .map { |name| derived_config_for(name, datasets[name] || {}, show_all: show_all) }
+  end
+
+  def self.render_config_table(entries)
+    return "" if entries.empty?
+
+    entries.map do |entry|
+      table = Text::Table.new
+      rows = [
+        [{value: entry[:name], colspan: 4, align: :center}],
+        :separator,
+        ["property", "value", "source", "origin"],
+        :separator
+      ]
+      entry[:properties].each do |prop|
+        rows << [
+          prop[:property],
+          format_config_table_value(prop[:value]),
+          prop[:source],
+          prop[:origin]
+        ]
+      end
+      table.rows = rows
+      table.to_s
+    end.join("\n")
+  end
+
+  def self.render_config_toml(entries)
+    return "" if entries.empty?
+
+    blocks = entries.map do |entry|
+      ds_header = "[zfs.#{JSON.generate(entry[:name])}]"
+      lines = [ds_header]
+      subtables = []
+
+      entry[:properties].each do |prop|
+        key = prop[:property]
+        val = prop[:value]
+        next if val.nil?
+
+        if key == "overrides" || key == "ssh_config"
+          if val.is_a?(Hash) && !val.empty?
+            sub_lines = ["[zfs.#{JSON.generate(entry[:name])}.#{key}]"]
+            val.each do |sub_k, sub_v|
+              sub_lines << "#{toml_key(sub_k)} = #{JSON.generate(sub_v.to_s)}"
+            end
+            subtables << sub_lines.join("\n")
+          end
+        elsif key == "excludes"
+          lines << "excludes = #{JSON.generate(val)}" unless val.empty?
+        else
+          lines << "#{key} = #{toml_value(val)}"
+        end
+      end
+
+      ([lines.join("\n")] + subtables).join("\n")
+    end
+
+    "#{blocks.join("\n\n")}\n"
+  end
+
+  def self.config_show(filter: ".+", format: "table", show_all: false, local_datasets: nil, out: $stdout)
+    entries = config_show_entries(filter: filter, show_all: show_all, local_datasets: local_datasets)
+    rendered = (format == "toml") ? render_config_toml(entries) : render_config_table(entries)
+    out.print(rendered) unless rendered.empty?
+    rendered
+  end
+
+  def self.build_config_show_row(zfs_name, zfs, raw_props, merged_props, prop_name, show_all: false)
+    val = case prop_name
+    when "send" then zfs.send_enabled
+    when "recv" then zfs.recv_enabled
+    when "excludes" then resolve_excludes(zfs)
+    when "overrides" then resolve_overrides(zfs)
+    when "ssh_config" then resolve_ssh_config(zfs)
+    when "hold_tag"
+      tag = zfs.hold_tag
+      if tag && !tag.to_s.empty?
+        tag
+      elsif zfs.hold || show_all
+        DEFAULT_HOLD_TAG
+      end
+    else
+      zfs.public_send(prop_name)
+    end
+
+    source, origin, explicit = resolve_prop_provenance(zfs_name, zfs, raw_props, merged_props, prop_name, val)
+    {
+      property: prop_name,
+      value: val,
+      source: source,
+      origin: origin,
+      explicit: explicit
+    }
+  end
+  private_class_method :build_config_show_row
+
+  def self.resolve_prop_provenance(zfs_name, zfs, raw_props, merged_props, prop_name, val)
+    if prop_name == "type"
+      cfg_info = config&.zfs_prop_origin_for(zfs_name, "type")
+      return [cfg_info[:source], cfg_info[:origin], true] if cfg_info
+      return ["local", "zfs", true] if raw_props.key?("type") && !raw_props["type"].nil?
+      return ["default", "default", false]
+    end
+
+    if %w[excludes overrides ssh_config].include?(prop_name)
+      return resolve_merged_prop_provenance(zfs_name, raw_props, prop_name, val)
+    end
+
+    if %w[send recv].include?(prop_name)
+      rep_src = merged_props["zfsmgmt:send_replicate@source"]
+      if prop_on?(merged_props["zfsmgmt:send_replicate"]) && rep_src && rep_src != "local"
+        rep_cfg = config&.zfs_prop_origin_for(zfs_name, "send_replicate")
+        rep_origin = rep_cfg ? rep_cfg[:origin] : "zfs property"
+        return ["#{rep_src} (send_replicate)", rep_origin, true]
+      end
+    end
+
+    cfg_info = config&.zfs_prop_origin_for(zfs_name, prop_name)
+    return [cfg_info[:source], cfg_info[:origin], true] if cfg_info
+
+    if %w[mbuffer mbuffer_size hold hold_tag].include?(prop_name)
+      top_origin = config&.top_level_origin_for(prop_name)
+      return ["top-level", top_origin, true] if top_origin
+    end
+
+    zfs_key = "zfsmgmt:#{prop_name}"
+    if raw_props.key?(zfs_key) && !raw_props[zfs_key].nil?
+      zfs_src = raw_props["#{zfs_key}@source"] || "local"
+      return [zfs_src, "zfs property", true]
+    end
+
+    ["default", "default", false]
+  end
+  private_class_method :resolve_prop_provenance
+
+  def self.resolve_merged_prop_provenance(zfs_name, raw_props, prop_name, val)
+    layers = []
+    zfs_key = "zfsmgmt:#{prop_name}"
+    raw_zfs_val = raw_props[zfs_key]
+    if raw_zfs_val && !raw_zfs_val.to_s.strip.empty?
+      layers << {
+        source: raw_props["#{zfs_key}@source"] || "local",
+        origin: "zfs property"
+      }
+    end
+
+    top_origin = config&.top_level_origin_for(prop_name)
+    layers << {source: "top-level", origin: top_origin} if top_origin
+
+    cfg_layers = config ? config.zfs_layer_sources_for(zfs_name, prop_name) : []
+    layers.concat(cfg_layers)
+
+    if prop_name == "ssh_config" && val.is_a?(Hash) && val["BatchMode"] == DEFAULT_SSH_CONFIG["BatchMode"] && !ssh_config_touches_batch_mode?(raw_zfs_val, zfs_name)
+      layers.unshift(source: "default", origin: "default") unless layers.empty?
+    end
+
+    if layers.empty?
+      return ["default", "default", false]
+    end
+
+    explicit = layers.any? { |l| l[:origin] != "default" }
+    sources = layers.map { |l| l[:source] }.uniq.join(", ")
+    origins = layers.map { |l| l[:origin] }.uniq.join(", ")
+    [sources, origins, explicit]
+  end
+  private_class_method :resolve_merged_prop_provenance
+
+  def self.ssh_config_touches_batch_mode?(raw_zfs_val, zfs_name)
+    if raw_zfs_val
+      parsed = parse_ssh_config(raw_zfs_val)
+      return true if parsed.key?(KNOCKOUT_PREFIX) || parsed.keys.any? { |k| k.casecmp("BatchMode").zero? }
+    end
+    if config
+      top = config.ssh_config
+      return true if top.is_a?(Hash) && (top.key?(KNOCKOUT_PREFIX) || top.keys.any? { |k| k.casecmp("BatchMode").zero? })
+      config.zfs_ssh_config_layers_for(zfs_name).each do |layer|
+        return true if layer.key?(KNOCKOUT_PREFIX) || layer.keys.any? { |k| k.casecmp("BatchMode").zero? }
+      end
+    end
+    false
+  end
+  private_class_method :ssh_config_touches_batch_mode?
+
+  def self.config_row_active?(row)
+    return true if row[:explicit]
+
+    val = row[:value]
+    !val.nil? && val != false && val != [] && val != {}
+  end
+  private_class_method :config_row_active?
+
+  def self.format_config_table_value(val)
+    case val
+    when Array
+      val.join(", ")
+    when Hash
+      val.map { |k, v| "#{k}=#{v}" }.join(", ")
+    when nil
+      ""
+    else
+      val.to_s
+    end
+  end
+  private_class_method :format_config_table_value
+
+  def self.toml_key(key)
+    str = key.to_s
+    /\A[A-Za-z0-9_-]+\z/.match?(str) ? str : JSON.generate(str)
+  end
+  private_class_method :toml_key
+
+  def self.toml_value(val)
+    case val
+    when true, false
+      val.to_s
+    else
+      JSON.generate(val)
+    end
+  end
+  private_class_method :toml_value
 
   def self.merge_config_props(zfs_name, props)
     base = props || {}
