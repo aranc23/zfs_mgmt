@@ -24,10 +24,10 @@ RSpec.describe ZfsMgmt do
 
     let(:snaps) do
       {
-        "tank/data@snap-2026-11-17" => { "creation" => t4 },
-        "tank/data@snap-2026-11-16" => { "creation" => t3 },
-        "tank/data@snap-2026-11-15" => { "creation" => t2 },
-        "tank/data@snap-2026-11-14" => { "creation" => t1 }
+        "tank/data@snap-2026-11-17" => {"creation" => t4},
+        "tank/data@snap-2026-11-16" => {"creation" => t3},
+        "tank/data@snap-2026-11-15" => {"creation" => t2},
+        "tank/data@snap-2026-11-14" => {"creation" => t1}
       }
     end
 
@@ -198,13 +198,13 @@ RSpec.describe ZfsMgmt do
     it "filters entries by source or destination and reads legacy entries without source/destination fields" do
       store = ZfsMgmt.send_state_store(@db_path)
       store.transaction do
-        store["legacy/ds"] = JSON.generate({ "timestamp" => 1_700_000_000, "exit" => 0 })
+        store["legacy/ds"] = JSON.generate({"timestamp" => 1_700_000_000, "exit" => 0})
       end
       ZfsMgmt.record_send_state("tank/a", 0, destination: "backup/a", timestamp: 1_700_000_100)
       ZfsMgmt.record_send_state("tank/a", 1, destination: "offsite/a", timestamp: 1_700_000_200)
 
       all = ZfsMgmt.send_state_entries
-      expect(all["legacy/ds"]).to eq({ "source" => "legacy/ds", "timestamp" => 1_700_000_000, "exit" => 0 })
+      expect(all["legacy/ds"]).to eq({"source" => "legacy/ds", "timestamp" => 1_700_000_000, "exit" => 0})
       expect(ZfsMgmt.send_state_entries(filter: "offsite").keys).to eq(["tank/a -> offsite/a"])
     end
 
@@ -292,8 +292,8 @@ RSpec.describe ZfsMgmt do
       end
       let(:snaps) do
         {
-          "tank/fs@snap1" => { "creation" => 1000 },
-          "tank/fs@snap2" => { "creation" => 2000 }
+          "tank/fs@snap1" => {"creation" => 1000},
+          "tank/fs@snap2" => {"creation" => 2000}
         }
       end
 
@@ -307,13 +307,13 @@ RSpec.describe ZfsMgmt do
           command_prefix: [],
           properties: ["creation", "userrefs"]
         ).and_return({
-          "backup/pool/fs@snap1" => { "creation" => 1000, "userrefs" => 0 }
+          "backup/pool/fs@snap1" => {"creation" => 1000, "userrefs" => 0}
         })
 
         status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
         expect(ZfsMgmt).to receive(:system_com).and_return(status_ok)
 
-        ZfsMgmt.zfs_send({ mbuffer: true }, zfs, props, snaps)
+        ZfsMgmt.zfs_send({mbuffer: true}, zfs, props, snaps)
 
         entries = ZfsMgmt.send_state_entries
         expect(entries).to have_key("tank/fs -> backup/pool/fs")
@@ -333,11 +333,11 @@ RSpec.describe ZfsMgmt do
           command_prefix: [],
           properties: ["creation", "userrefs"]
         ).and_return({
-          "backup/pool/fs@snap2" => { "creation" => 2000, "userrefs" => 0 }
+          "backup/pool/fs@snap2" => {"creation" => 2000, "userrefs" => 0}
         })
 
         expect(ZfsMgmt).not_to receive(:system_com)
-        ZfsMgmt.zfs_send({ mbuffer: true }, zfs, props, snaps)
+        ZfsMgmt.zfs_send({mbuffer: true}, zfs, props, snaps)
         expect(ZfsMgmt.send_state_entries).to be_empty
       end
 
@@ -351,13 +351,13 @@ RSpec.describe ZfsMgmt do
           command_prefix: [],
           properties: ["creation", "userrefs"]
         ).and_return({
-          "backup/pool/fs@snap1" => { "creation" => 1000, "userrefs" => 0 }
+          "backup/pool/fs@snap1" => {"creation" => 1000, "userrefs" => 0}
         })
 
         status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
         expect(ZfsMgmt).to receive(:system_com).and_return(status_ok)
 
-        ZfsMgmt.zfs_send({ mbuffer: true, noop: true }, zfs, props, snaps)
+        ZfsMgmt.zfs_send({mbuffer: true, noop: true}, zfs, props, snaps)
         expect(ZfsMgmt.send_state_entries).to be_empty
       end
     end
@@ -465,15 +465,15 @@ RSpec.describe ZfsMgmt do
     end
 
     it "includes -s when zfsmgmt:recv_state is true or on" do
-      expect(ZfsMgmt.zfs_recv_com({}, [], { "zfsmgmt:recv_state" => "true" }, "backup/pool/fs")).to include("-s")
-      expect(ZfsMgmt.zfs_recv_com({}, [], { "zfsmgmt:recv_state" => "on" }, "backup/pool/fs")).to include("-s")
+      expect(ZfsMgmt.zfs_recv_com({}, [], {"zfsmgmt:recv_state" => "true"}, "backup/pool/fs")).to include("-s")
+      expect(ZfsMgmt.zfs_recv_com({}, [], {"zfsmgmt:recv_state" => "on"}, "backup/pool/fs")).to include("-s")
     end
 
     it "omits -s when zfsmgmt:recv_state is false or off" do
-      com_false = ZfsMgmt.zfs_recv_com({}, [], { "zfsmgmt:recv_state" => "false" }, "backup/pool/fs")
+      com_false = ZfsMgmt.zfs_recv_com({}, [], {"zfsmgmt:recv_state" => "false"}, "backup/pool/fs")
       expect(com_false).to eq(["zfs", "recv", '"backup/pool/fs"'])
 
-      com_off = ZfsMgmt.zfs_recv_com({}, [], { "zfsmgmt:recv_state" => "off" }, "backup/pool/fs")
+      com_off = ZfsMgmt.zfs_recv_com({}, [], {"zfsmgmt:recv_state" => "off"}, "backup/pool/fs")
       expect(com_off).to eq(["zfs", "recv", '"backup/pool/fs"'])
     end
 
@@ -481,7 +481,7 @@ RSpec.describe ZfsMgmt do
       com = ZfsMgmt.zfs_recv_com(
         Thor::CoreExt::HashWithIndifferentAccess.new(recv_state: false),
         [],
-        { "zfsmgmt:recv_state" => "true" },
+        {"zfsmgmt:recv_state" => "true"},
         "backup/pool/fs"
       )
       expect(com).to eq(["zfs", "recv", '"backup/pool/fs"'])
@@ -491,7 +491,7 @@ RSpec.describe ZfsMgmt do
       com = ZfsMgmt.zfs_recv_com(
         Thor::CoreExt::HashWithIndifferentAccess.new(recv_state: true),
         [],
-        { "zfsmgmt:recv_state" => "false" },
+        {"zfsmgmt:recv_state" => "false"},
         "backup/pool/fs"
       )
       expect(com).to eq(["zfs", "recv", "-s", '"backup/pool/fs"'])
@@ -555,10 +555,10 @@ RSpec.describe ZfsMgmt do
 
     it "passes merged ssh_config options on remote zfs_recv_com and allows overriding BatchMode" do
       ZfsMgmt.config = ZfsMgmt::Config.from_hash(
-        "ssh_config" => { "Compression" => "on", "ConnectTimeout" => "10" },
+        "ssh_config" => {"Compression" => "on", "ConnectTimeout" => "10"},
         "zfs" => {
           "tank/data" => {
-            "ssh_config" => { "BatchMode" => "no", "Compression" => "yes" }
+            "ssh_config" => {"BatchMode" => "no", "Compression" => "yes"}
           }
         }
       )
@@ -583,19 +583,19 @@ RSpec.describe ZfsMgmt do
         "mbuffer" => false,
         "mbuffer_size" => "256M",
         "zfs" => {
-          "tank/enabled" => { "mbuffer" => true, "mbuffer_size" => "1G" },
+          "tank/enabled" => {"mbuffer" => true, "mbuffer_size" => "1G"},
           "tank/toponly" => {}
         }
       )
 
       # Top-level mbuffer = false disables mbuffer when per-dataset doesn't override
-      top_off = ZfsMgmt.build_zfs_from_props("tank/toponly", { "zfsmgmt:mbuffer" => "true" })
+      top_off = ZfsMgmt.build_zfs_from_props("tank/toponly", {"zfsmgmt:mbuffer" => "true"})
       expect(ZfsMgmt.zfs_recv_com({}, [], top_off, "drhost:backup/tank/toponly")).to eq([
         "ssh", "-o", "BatchMode=yes", "drhost", "'zfs recv -s \"backup/tank/toponly\"'"
       ])
 
       # Per-dataset mbuffer = true & mbuffer_size = 1G override top-level config
-      ds_on = ZfsMgmt.build_zfs_from_props("tank/enabled", { "zfsmgmt:mbuffer" => "false", "zfsmgmt:mbuffer_size" => "64M" })
+      ds_on = ZfsMgmt.build_zfs_from_props("tank/enabled", {"zfsmgmt:mbuffer" => "false", "zfsmgmt:mbuffer_size" => "64M"})
       expect(ZfsMgmt.zfs_recv_com({}, [], ds_on, "drhost:backup/tank/enabled")).to eq([
         "ssh", "-o", "BatchMode=yes", "drhost", "'mbuffer -q -m 1G | zfs recv -s \"backup/tank/enabled\"'"
       ])
@@ -617,7 +617,7 @@ RSpec.describe ZfsMgmt do
         exclude: %w[mountpoint canmount quota sharenfs],
         option: %w[mountpoint=none canmount=off quota=10G readonly=on]
       )
-      vol_props = { "type" => "volume" }
+      vol_props = {"type" => "volume"}
       com = ZfsMgmt.zfs_recv_com(opts, [], vol_props, "backup/pool/zvol")
       expect(com).to eq([
         "zfs", "recv", "-s", "-x", "sharenfs", "-o", "readonly=on", '"backup/pool/zvol"'
@@ -635,7 +635,7 @@ RSpec.describe ZfsMgmt do
         exclude: %w[mountpoint canmount quota],
         option: %w[mountpoint=none canmount=off quota=10G]
       )
-      fs_props = { "type" => "filesystem" }
+      fs_props = {"type" => "filesystem"}
       com = ZfsMgmt.zfs_recv_com(opts, [], fs_props, "backup/pool/fs")
       expect(com).to eq([
         "zfs", "recv", "-s",
@@ -648,10 +648,10 @@ RSpec.describe ZfsMgmt do
     it "merges config.excludes and config.overrides with CLI options and supports ** knockouts" do
       ZfsMgmt.config = ZfsMgmt::Config.from_hash(
         "excludes" => %w[mountpoint sharenfs],
-        "overrides" => { "canmount" => "off", "readonly" => "on" }
+        "overrides" => {"canmount" => "off", "readonly" => "on"}
       )
 
-      fs_com = ZfsMgmt.zfs_recv_com({}, [], { "type" => "filesystem" }, "backup/pool/fs")
+      fs_com = ZfsMgmt.zfs_recv_com({}, [], {"type" => "filesystem"}, "backup/pool/fs")
       expect(fs_com).to eq([
         "zfs", "recv", "-s",
         "-x", "mountpoint", "-x", "sharenfs",
@@ -659,7 +659,7 @@ RSpec.describe ZfsMgmt do
         '"backup/pool/fs"'
       ])
 
-      vol_com = ZfsMgmt.zfs_recv_com({}, [], { "type" => "volume" }, "backup/pool/zvol")
+      vol_com = ZfsMgmt.zfs_recv_com({}, [], {"type" => "volume"}, "backup/pool/zvol")
       expect(vol_com).to eq([
         "zfs", "recv", "-s",
         "-x", "sharenfs",
@@ -671,7 +671,7 @@ RSpec.describe ZfsMgmt do
         exclude: ["**sharenfs", "quota"],
         option: ["canmount=**", "compression=lz4"]
       )
-      cli_com = ZfsMgmt.zfs_recv_com(cli_opts, [], { "type" => "filesystem" }, "backup/pool/fs")
+      cli_com = ZfsMgmt.zfs_recv_com(cli_opts, [], {"type" => "filesystem"}, "backup/pool/fs")
       expect(cli_com).to eq([
         "zfs", "recv", "-s",
         "-x", "mountpoint", "-x", "quota",
@@ -683,7 +683,7 @@ RSpec.describe ZfsMgmt do
         exclude: ["**", "quota"],
         option: ["**", "compression=zstd"]
       )
-      clear_com = ZfsMgmt.zfs_recv_com(clear_opts, [], { "type" => "filesystem" }, "backup/pool/fs")
+      clear_com = ZfsMgmt.zfs_recv_com(clear_opts, [], {"type" => "filesystem"}, "backup/pool/fs")
       expect(clear_com).to eq([
         "zfs", "recv", "-s",
         "-x", "quota",
@@ -695,15 +695,15 @@ RSpec.describe ZfsMgmt do
     it "merges zfsmgmt:excludes and zfsmgmt:overrides across all precedence layers with ** knockouts" do
       ZfsMgmt.config = ZfsMgmt::Config.from_hash(
         "excludes" => %w[mountpoint sharenfs],
-        "overrides" => { "canmount" => "noauto", "readonly" => "on" },
+        "overrides" => {"canmount" => "noauto", "readonly" => "on"},
         "zfs" => {
           "tank" => {
             "excludes" => %w[sharesmb],
-            "overrides" => { "atime" => "off", "readonly" => "**" }
+            "overrides" => {"atime" => "off", "readonly" => "**"}
           },
           "tank/data" => {
             "excludes" => %w[**sharenfs quota],
-            "overrides" => { "compression" => "zstd", "canmount" => "**" }
+            "overrides" => {"compression" => "zstd", "canmount" => "**"}
           }
         }
       )
@@ -731,11 +731,11 @@ RSpec.describe ZfsMgmt do
     it "filters volume-unsupported properties after merging across ZFS props, config, and CLI" do
       ZfsMgmt.config = ZfsMgmt::Config.from_hash(
         "excludes" => %w[mountpoint],
-        "overrides" => { "canmount" => "noauto" },
+        "overrides" => {"canmount" => "noauto"},
         "zfs" => {
           "tank/zvol" => {
             "excludes" => %w[quota sharenfs],
-            "overrides" => { "readonly" => "on" }
+            "overrides" => {"readonly" => "on"}
           }
         }
       )
@@ -776,7 +776,7 @@ RSpec.describe ZfsMgmt do
     it "merges overrides in order, preserves = in values, and handles ** knockouts" do
       merged = ZfsMgmt.merge_overrides(
         "sharenfs=rw=10.0.0.0/8,canmount=noauto,readonly=on",
-        { "canmount" => "**", "atime" => "off" },
+        {"canmount" => "**", "atime" => "off"},
         ["readonly=**", "canmount=off"]
       )
       expect(merged).to eq({
@@ -785,11 +785,11 @@ RSpec.describe ZfsMgmt do
         "canmount" => "off"
       })
 
-      cleared = ZfsMgmt.merge_overrides({ "a" => "1", "b" => "2" }, ["**", "c=3"])
-      expect(cleared).to eq({ "c" => "3" })
+      cleared = ZfsMgmt.merge_overrides({"a" => "1", "b" => "2"}, ["**", "c=3"])
+      expect(cleared).to eq({"c" => "3"})
 
-      preserved = ZfsMgmt.merge_overrides({ "a" => "1" }, { "a" => "**", "b" => "2" }, strip_knockouts: false)
-      expect(preserved).to eq({ "a" => "**", "b" => "2" })
+      preserved = ZfsMgmt.merge_overrides({"a" => "1"}, {"a" => "**", "b" => "2"}, strip_knockouts: false)
+      expect(preserved).to eq({"a" => "**", "b" => "2"})
     end
   end
 
@@ -798,7 +798,7 @@ RSpec.describe ZfsMgmt do
       merged = ZfsMgmt.merge_ssh_config(
         ZfsMgmt::DEFAULT_SSH_CONFIG,
         "Compression=on,batchmode=no",
-        { "Compression" => "yes", "ConnectTimeout" => "15" }
+        {"Compression" => "yes", "ConnectTimeout" => "15"}
       )
       expect(merged).to eq({
         "batchmode" => "no",
@@ -808,23 +808,23 @@ RSpec.describe ZfsMgmt do
 
       knocked_out = ZfsMgmt.merge_ssh_config(
         ZfsMgmt::DEFAULT_SSH_CONFIG,
-        { "BatchMode" => "**", "Compression" => "yes" }
+        {"BatchMode" => "**", "Compression" => "yes"}
       )
-      expect(knocked_out).to eq({ "Compression" => "yes" })
+      expect(knocked_out).to eq({"Compression" => "yes"})
 
       cleared = ZfsMgmt.merge_ssh_config(
         ZfsMgmt::DEFAULT_SSH_CONFIG,
         ["**", "UserKnownHostsFile=/dev/null"]
       )
-      expect(cleared).to eq({ "UserKnownHostsFile" => "/dev/null" })
+      expect(cleared).to eq({"UserKnownHostsFile" => "/dev/null"})
     end
 
     it "resolves ssh_config across DEFAULT_SSH_CONFIG, ZFS prop, top-level config, and per-dataset config" do
       ZfsMgmt.config = ZfsMgmt::Config.from_hash(
-        "ssh_config" => { "Compression" => "on", "ServerAliveInterval" => "60" },
+        "ssh_config" => {"Compression" => "on", "ServerAliveInterval" => "60"},
         "zfs" => {
-          "tank" => { "ssh_config" => { "ConnectTimeout" => "20" } },
-          "tank/data" => { "ssh_config" => { "BatchMode" => "no", "Compression" => "yes" } }
+          "tank" => {"ssh_config" => {"ConnectTimeout" => "20"}},
+          "tank/data" => {"ssh_config" => {"BatchMode" => "no", "Compression" => "yes"}}
         }
       )
 
@@ -963,48 +963,48 @@ RSpec.describe ZfsMgmt do
       expect(ZfsMgmt.key_comp?(h, "missing")).to be(false)
       expect(ZfsMgmt.key_comp?(h, "flag")).to be(true)
       expect(ZfsMgmt.key_comp?(h, "mode", ["local", "recursive"])).to be(true)
-      expect(ZfsMgmt.key_comp?(h, "mode", { "recursive" => 1 })).to be(true)
+      expect(ZfsMgmt.key_comp?(h, "mode", {"recursive" => 1})).to be(true)
       expect(ZfsMgmt.key_comp?(h, "mode", /^recur/)).to be_truthy
       expect(ZfsMgmt.key_comp?(h, "num", 42)).to be(true)
       expect(ZfsMgmt.key_comp?(h, "num", 99)).to be(false)
     end
 
-    it "sets $logger severity with .set_log_level and falls back to ZFS_MGMT_LOGLEVEL" do
-      old_level = $logger.level
+    it "sets ZfsMgmt.logger severity with .set_log_level and falls back to ZFS_MGMT_LOGLEVEL" do
+      old_level = ZfsMgmt.logger.level
       old_env = ENV["ZFS_MGMT_LOGLEVEL"]
       begin
         ZfsMgmt.set_log_level("debug")
-        expect($logger.level).to eq(Logger::DEBUG)
+        expect(ZfsMgmt.logger.level).to eq(Logger::DEBUG)
         ZfsMgmt.set_log_level("INFO")
-        expect($logger.level).to eq(Logger::INFO)
+        expect(ZfsMgmt.logger.level).to eq(Logger::INFO)
         ZfsMgmt.set_log_level("warn")
-        expect($logger.level).to eq(Logger::WARN)
+        expect(ZfsMgmt.logger.level).to eq(Logger::WARN)
         ZfsMgmt.set_log_level("error")
-        expect($logger.level).to eq(Logger::ERROR)
+        expect(ZfsMgmt.logger.level).to eq(Logger::ERROR)
         ZfsMgmt.set_log_level("fatal")
-        expect($logger.level).to eq(Logger::FATAL)
+        expect(ZfsMgmt.logger.level).to eq(Logger::FATAL)
         ZfsMgmt.set_log_level("unknown")
-        expect($logger.level).to eq(Logger::UNKNOWN)
+        expect(ZfsMgmt.logger.level).to eq(Logger::UNKNOWN)
         ZfsMgmt.set_log_level("3")
-        expect($logger.level).to eq(3)
+        expect(ZfsMgmt.logger.level).to eq(3)
 
         ENV["ZFS_MGMT_LOGLEVEL"] = "error"
         ZfsMgmt.set_log_level
-        expect($logger.level).to eq(Logger::ERROR)
+        expect(ZfsMgmt.logger.level).to eq(Logger::ERROR)
 
         ENV["ZFS_MGMT_LOGLEVEL"] = "fatal"
         ZfsMgmt.set_log_level(nil)
-        expect($logger.level).to eq(Logger::FATAL)
+        expect(ZfsMgmt.logger.level).to eq(Logger::FATAL)
       ensure
         ENV["ZFS_MGMT_LOGLEVEL"] = old_env
-        $logger.level = old_level
+        ZfsMgmt.logger.level = old_level
       end
     end
   end
 
   describe ".zfsget" do
     before do
-      ZfsMgmt.global_options = { zfs_binary: "zfs" }
+      ZfsMgmt.global_options = {zfs_binary: "zfs"}
     end
 
     it "parses tab-delimited zfs get output and translates integer properties and sources" do
@@ -1040,7 +1040,7 @@ RSpec.describe ZfsMgmt do
     it "raises ZfsDatasetNotFoundError without logging an error when dataset does not exist" do
       status = instance_double(Process::Status, signaled?: false, success?: false, exitstatus: 1)
       expect(Open3).to receive(:capture3).and_return(["", "cannot open 'tank/nonexistent': dataset does not exist\n", status])
-      expect($logger).not_to receive(:error)
+      expect(ZfsMgmt.logger).not_to receive(:error)
 
       expect {
         ZfsMgmt.zfsget(zfs: "tank/nonexistent")
@@ -1050,8 +1050,8 @@ RSpec.describe ZfsMgmt do
     it "raises ZfsGetError and logs an error when command exits non-zero for other failures" do
       status = instance_double(Process::Status, signaled?: false, success?: false, exitstatus: 255)
       expect(Open3).to receive(:capture3).and_return(["out line\n", "ssh: connect to host backup port 22: Connection refused\n", status])
-      expect($logger).to receive(:error).with(/failed to execute.*exit status 255/)
-      expect($logger).to receive(:error).with("stderr: ssh: connect to host backup port 22: Connection refused")
+      expect(ZfsMgmt.logger).to receive(:error).with(/failed to execute.*exit status 255/)
+      expect(ZfsMgmt.logger).to receive(:error).with("stderr: ssh: connect to host backup port 22: Connection refused")
 
       expect {
         ZfsMgmt.zfsget(zfs: "tank/data", command_prefix: ["ssh", "backup"])
@@ -1070,7 +1070,7 @@ RSpec.describe ZfsMgmt do
 
   describe ".zfs_list_datasets" do
     before do
-      ZfsMgmt.global_options = { zfs_binary: "zfs" }
+      ZfsMgmt.global_options = {zfs_binary: "zfs"}
     end
 
     it "parses tab-delimited name and type recursively with optional ssh command_prefix" do
@@ -1099,8 +1099,8 @@ RSpec.describe ZfsMgmt do
 
       failed = instance_double(Process::Status, signaled?: false, success?: false, exitstatus: 255)
       expect(Open3).to receive(:capture3).and_return(["", "ssh: connect failed\n", failed])
-      expect($logger).to receive(:error).with(/failed to execute.*exit status 255/)
-      expect($logger).to receive(:error).with("stderr: ssh: connect failed")
+      expect(ZfsMgmt.logger).to receive(:error).with(/failed to execute.*exit status 255/)
+      expect(ZfsMgmt.logger).to receive(:error).with("stderr: ssh: connect failed")
       expect { ZfsMgmt.zfs_list_datasets(zfs: "tank/prod") }.to raise_error(ZfsMgmt::ZfsGetError)
     end
   end
@@ -1108,10 +1108,10 @@ RSpec.describe ZfsMgmt do
   describe ".zfs_managed_list" do
     it "filters filesystems by regex and property_match and returns Zfs instances without eagerly fetching snapshots" do
       allow(ZfsMgmt).to receive(:zfsget).with(properties: ["all"]).and_return({
-        "tank/managed" => { "zfsmgmt:manage" => "true", "zfsmgmt:policy" => "7d" },
-        "tank/unmanaged" => { "zfsmgmt:manage" => "false" },
-        "tank/also_managed" => { "zfsmgmt:manage" => "on" },
-        "other/managed" => { "zfsmgmt:manage" => "true" }
+        "tank/managed" => {"zfsmgmt:manage" => "true", "zfsmgmt:policy" => "7d"},
+        "tank/unmanaged" => {"zfsmgmt:manage" => "false"},
+        "tank/also_managed" => {"zfsmgmt:manage" => "on"},
+        "other/managed" => {"zfsmgmt:manage" => "true"}
       })
 
       expect(ZfsMgmt).not_to receive(:zfsget).with(hash_including(types: ["snapshot"]))
@@ -1127,17 +1127,17 @@ RSpec.describe ZfsMgmt do
 
     it "supports filtering by snapshot: true and send_enabled: true with source resolution" do
       allow(ZfsMgmt).to receive(:zfsget).with(properties: ["all"]).and_return({
-        "tank/snap_local" => { "zfsmgmt:snapshot" => "recursive", "zfsmgmt:snapshot@source" => "local" },
-        "tank/snap_inherited" => { "zfsmgmt:snapshot" => "recursive", "zfsmgmt:snapshot@source" => "inherited from tank/snap_local" },
-        "tank/send_ok" => { "zfsmgmt:send" => "true", "zfsmgmt:send@source" => "local", "zfsmgmt:destination" => "b/p", "zfsmgmt:destination@source" => "local" },
-        "tank/send_recv" => { "zfsmgmt:send" => "true", "zfsmgmt:send@source" => "received", "zfsmgmt:destination" => "b/p", "zfsmgmt:destination@source" => "received" }
+        "tank/snap_local" => {"zfsmgmt:snapshot" => "recursive", "zfsmgmt:snapshot@source" => "local"},
+        "tank/snap_inherited" => {"zfsmgmt:snapshot" => "recursive", "zfsmgmt:snapshot@source" => "inherited from tank/snap_local"},
+        "tank/send_ok" => {"zfsmgmt:send" => "true", "zfsmgmt:send@source" => "local", "zfsmgmt:destination" => "b/p", "zfsmgmt:destination@source" => "local"},
+        "tank/send_recv" => {"zfsmgmt:send" => "true", "zfsmgmt:send@source" => "received", "zfsmgmt:destination" => "b/p", "zfsmgmt:destination@source" => "received"}
       })
 
-      snap_list = ZfsMgmt.zfs_managed_list(property_match: { snapshot: true })
+      snap_list = ZfsMgmt.zfs_managed_list(property_match: {snapshot: true})
       expect(snap_list.map(&:name)).to eq(["tank/snap_local"])
       expect(snap_list.first.snapshot_recursive).to eq(true)
 
-      send_list = ZfsMgmt.zfs_managed_list(property_match: { send_enabled: true })
+      send_list = ZfsMgmt.zfs_managed_list(property_match: {send_enabled: true})
       expect(send_list.map(&:name)).to eq(["tank/send_ok"])
       expect(send_list.first.destination).to eq("b/p/send_ok")
     end
@@ -1145,16 +1145,16 @@ RSpec.describe ZfsMgmt do
     it "includes config-only datasets when include_config_only: true is passed" do
       ZfsMgmt.config = ZfsMgmt::Config.from_hash(
         "zfs" => {
-          "backup/existing" => { "recv" => true, "source" => "srchost:tank/existing" },
-          "backup/newds" => { "recv" => true, "source" => "srchost:tank/newds" }
+          "backup/existing" => {"recv" => true, "source" => "srchost:tank/existing"},
+          "backup/newds" => {"recv" => true, "source" => "srchost:tank/newds"}
         }
       )
 
       allow(ZfsMgmt).to receive(:zfsget).with(properties: ["all"]).and_return({
-        "backup/existing" => { "type" => "filesystem" }
+        "backup/existing" => {"type" => "filesystem"}
       })
 
-      recv_list = ZfsMgmt.zfs_managed_list(property_match: { recv_enabled: true }, include_config_only: true)
+      recv_list = ZfsMgmt.zfs_managed_list(property_match: {recv_enabled: true}, include_config_only: true)
       expect(recv_list.map(&:name)).to eq(["backup/existing", "backup/newds"])
       expect(recv_list.last.source).to eq("srchost:tank/newds/newds")
       expect(recv_list.last.recv_enabled).to eq(true)
@@ -1225,7 +1225,7 @@ RSpec.describe ZfsMgmt do
     end
 
     it "uses global_options[:config_dir] when specified" do
-      ZfsMgmt.global_options = { config_dir: "/tmp/custom_zfsmgr" }
+      ZfsMgmt.global_options = {config_dir: "/tmp/custom_zfsmgr"}
       expect(ZfsMgmt.config_dir).to eq("/tmp/custom_zfsmgr")
     end
   end
@@ -1233,22 +1233,22 @@ RSpec.describe ZfsMgmt do
   describe ".snapshot_destroy_policy" do
     let(:zfs) { "tank/data" }
     # Same day (2026-11-17) at 08:00, 12:00, 16:00, plus previous day (2026-11-16) at 10:00
-    let(:t_day2_late)  { Time.new(2026, 11, 17, 16, 0, 0).to_i }
-    let(:t_day2_mid)   { Time.new(2026, 11, 17, 12, 0, 0).to_i }
+    let(:t_day2_late) { Time.new(2026, 11, 17, 16, 0, 0).to_i }
+    let(:t_day2_mid) { Time.new(2026, 11, 17, 12, 0, 0).to_i }
     let(:t_day2_early) { Time.new(2026, 11, 17, 8, 0, 0).to_i }
-    let(:t_day1)       { Time.new(2026, 11, 16, 10, 0, 0).to_i }
+    let(:t_day1) { Time.new(2026, 11, 16, 10, 0, 0).to_i }
 
     let(:snaps) do
       {
-        "tank/data@auto-3" => { "creation" => t_day2_late },
-        "tank/data@pref-2" => { "creation" => t_day2_mid },
-        "tank/data@auto-1" => { "creation" => t_day2_early },
-        "tank/data@day1"   => { "creation" => t_day1 }
+        "tank/data@auto-3" => {"creation" => t_day2_late},
+        "tank/data@pref-2" => {"creation" => t_day2_mid},
+        "tank/data@auto-1" => {"creation" => t_day2_early},
+        "tank/data@day1" => {"creation" => t_day1}
       }
     end
 
     it "selects oldest snapshot in period by default and never deletes the newest overall snapshot" do
-      props = { "zfsmgmt:policy" => "1d" }
+      props = {"zfsmgmt:policy" => "1d"}
       saved, saved_snaps, deleteme = ZfsMgmt.snapshot_destroy_policy(zfs, props, snaps)
 
       expect(saved["daily"]["2026-11-17"]).to eq("tank/data@auto-1")
@@ -1313,14 +1313,14 @@ RSpec.describe ZfsMgmt do
 
   describe ".snapshot_destroy" do
     before do
-      ZfsMgmt.global_options = { zfs_binary: "zfs" }
+      ZfsMgmt.global_options = {zfs_binary: "zfs"}
     end
 
     it "builds a batched zfs destroy command with oldest snapshots first and respects noop and verbose" do
       snaps = {
-        "tank/data@s3" => { "creation" => Time.new(2026, 11, 17, 12, 0, 0).to_i },
-        "tank/data@s2" => { "creation" => Time.new(2026, 11, 16, 12, 0, 0).to_i },
-        "tank/data@s1" => { "creation" => Time.new(2026, 11, 15, 12, 0, 0).to_i }
+        "tank/data@s3" => {"creation" => Time.new(2026, 11, 17, 12, 0, 0).to_i},
+        "tank/data@s2" => {"creation" => Time.new(2026, 11, 16, 12, 0, 0).to_i},
+        "tank/data@s1" => {"creation" => Time.new(2026, 11, 15, 12, 0, 0).to_i}
       }
       zfs_obj = ZfsMgmt::Zfs.new(name: "tank/data", manage: true, policy: "1d", snapshots: snaps)
       allow(ZfsMgmt).to receive(:zfs_managed_list).and_return([zfs_obj])
@@ -1330,7 +1330,7 @@ RSpec.describe ZfsMgmt do
     end
 
     it "skips filesystems with missing or invalid zfsmgmt:policy without fetching snapshots for missing policy" do
-      snaps = { "tank/badpolicy@s1" => { "creation" => 1000 } }
+      snaps = {"tank/badpolicy@s1" => {"creation" => 1000}}
       nopolicy = ZfsMgmt::Zfs.new(name: "tank/nopolicy", manage: true)
       badpolicy = ZfsMgmt::Zfs.new(name: "tank/badpolicy", manage: true, policy: "bogus", snapshots: snaps)
       allow(ZfsMgmt).to receive(:zfs_managed_list).and_return([nopolicy, badpolicy])
@@ -1344,7 +1344,7 @@ RSpec.describe ZfsMgmt do
 
   describe ".snapshot_create" do
     before do
-      ZfsMgmt.global_options = { "zfs_binary" => "zfs" }
+      ZfsMgmt.global_options = {"zfs_binary" => "zfs"}
     end
 
     it "creates snapshots for filesystems with zfsmgmt:snapshot enabled, including recursive and custom prefix/timestamp" do
@@ -1371,7 +1371,7 @@ RSpec.describe ZfsMgmt do
       })
 
       expect(ZfsMgmt).to receive(:system_com).with(
-        ["zfs", "snapshot", "tank/simple@zfsmgmt-#{fixed_dt.strftime('%FT%T%z')}"],
+        ["zfs", "snapshot", "tank/simple@zfsmgmt-#{fixed_dt.strftime("%FT%T%z")}"],
         true
       )
       expect(ZfsMgmt).to receive(:system_com).with(
@@ -1409,7 +1409,7 @@ RSpec.describe ZfsMgmt do
     it "wraps zfs_send_com in ssh with remote mbuffer when command_prefix is given" do
       com = ZfsMgmt.zfs_send_com(
         {},
-        { "zfsmgmt:send_compressed" => "true" },
+        {"zfsmgmt:send_compressed" => "true"},
         ["-i", '"@snap1"'],
         "tank/fs@snap2",
         command_prefix: ["ssh", "-o", "BatchMode=yes", "srchost"]
@@ -1431,32 +1431,32 @@ RSpec.describe ZfsMgmt do
     end
 
     it "constructs mbuffer_command with quiet and size flags and selects verbose mbuffer side" do
-      expect(ZfsMgmt.mbuffer_command({ mbuffer_size: "1G" })).to eq(["mbuffer", "-q", "-m", "1G", "|"])
-      expect(ZfsMgmt.mbuffer_command({ verbose: "mbuffer" })).to eq(["mbuffer", "|"])
+      expect(ZfsMgmt.mbuffer_command({mbuffer_size: "1G"})).to eq(["mbuffer", "-q", "-m", "1G", "|"])
+      expect(ZfsMgmt.mbuffer_command({verbose: "mbuffer"})).to eq(["mbuffer", "|"])
 
       # Local send (single mbuffer on send side)
-      expect(ZfsMgmt.mbuffer_command({ verbose: "mbuffer" }, nil, side: :send, remote: false)).to eq(["mbuffer", "|"])
-      expect(ZfsMgmt.mbuffer_command({ verbose: "mbuffer_send" }, nil, side: :send, remote: false)).to eq(["mbuffer", "|"])
-      expect(ZfsMgmt.mbuffer_command({ verbose: "mbuffer_recv" }, nil, side: :send, remote: false)).to eq(["mbuffer", "-q", "|"])
+      expect(ZfsMgmt.mbuffer_command({verbose: "mbuffer"}, nil, side: :send, remote: false)).to eq(["mbuffer", "|"])
+      expect(ZfsMgmt.mbuffer_command({verbose: "mbuffer_send"}, nil, side: :send, remote: false)).to eq(["mbuffer", "|"])
+      expect(ZfsMgmt.mbuffer_command({verbose: "mbuffer_recv"}, nil, side: :send, remote: false)).to eq(["mbuffer", "-q", "|"])
 
       # Remote send (two mbuffers: send side and remote recv side)
-      expect(ZfsMgmt.mbuffer_command({ verbose: "mbuffer" }, nil, side: :send, remote: true)).to eq(["mbuffer", "-q", "|"])
-      expect(ZfsMgmt.mbuffer_command({ verbose: "mbuffer" }, nil, side: :recv, remote: true)).to eq(["mbuffer", "|"])
+      expect(ZfsMgmt.mbuffer_command({verbose: "mbuffer"}, nil, side: :send, remote: true)).to eq(["mbuffer", "-q", "|"])
+      expect(ZfsMgmt.mbuffer_command({verbose: "mbuffer"}, nil, side: :recv, remote: true)).to eq(["mbuffer", "|"])
 
-      expect(ZfsMgmt.mbuffer_command({ verbose: "mbuffer_send" }, nil, side: :send, remote: true)).to eq(["mbuffer", "|"])
-      expect(ZfsMgmt.mbuffer_command({ verbose: "mbuffer_send" }, nil, side: :recv, remote: true)).to eq(["mbuffer", "-q", "|"])
+      expect(ZfsMgmt.mbuffer_command({verbose: "mbuffer_send"}, nil, side: :send, remote: true)).to eq(["mbuffer", "|"])
+      expect(ZfsMgmt.mbuffer_command({verbose: "mbuffer_send"}, nil, side: :recv, remote: true)).to eq(["mbuffer", "-q", "|"])
 
-      expect(ZfsMgmt.mbuffer_command({ verbose: "mbuffer_recv" }, nil, side: :send, remote: true)).to eq(["mbuffer", "-q", "|"])
-      expect(ZfsMgmt.mbuffer_command({ verbose: "mbuffer_recv" }, nil, side: :recv, remote: true)).to eq(["mbuffer", "|"])
+      expect(ZfsMgmt.mbuffer_command({verbose: "mbuffer_recv"}, nil, side: :send, remote: true)).to eq(["mbuffer", "-q", "|"])
+      expect(ZfsMgmt.mbuffer_command({verbose: "mbuffer_recv"}, nil, side: :recv, remote: true)).to eq(["mbuffer", "|"])
 
       # Other verbose modes keep -q on both sides
-      expect(ZfsMgmt.mbuffer_command({ verbose: "send" }, nil, side: :send, remote: false)).to eq(["mbuffer", "-q", "|"])
-      expect(ZfsMgmt.mbuffer_command({ verbose: "send" }, nil, side: :recv, remote: true)).to eq(["mbuffer", "-q", "|"])
+      expect(ZfsMgmt.mbuffer_command({verbose: "send"}, nil, side: :send, remote: false)).to eq(["mbuffer", "-q", "|"])
+      expect(ZfsMgmt.mbuffer_command({verbose: "send"}, nil, side: :recv, remote: true)).to eq(["mbuffer", "-q", "|"])
     end
 
     it "constructs pv_command with and without size estimate" do
-      expect(ZfsMgmt.pv_command({ pv_binary: "pv" }, 123_456)).to eq(["pv", "-prb", "-e", "-s", 123_456, "|"])
-      expect(ZfsMgmt.pv_command({ pv_binary: "pv" }, nil)).to eq(["pv", "-prb", "|"])
+      expect(ZfsMgmt.pv_command({pv_binary: "pv"}, 123_456)).to eq(["pv", "-prb", "-e", "-s", 123_456, "|"])
+      expect(ZfsMgmt.pv_command({pv_binary: "pv"}, nil)).to eq(["pv", "-prb", "|"])
     end
   end
 
@@ -1464,8 +1464,8 @@ RSpec.describe ZfsMgmt do
     let(:zfs) { "tank/sub/fs" }
     let(:snaps) do
       {
-        "tank/sub/fs@snap1" => { "creation" => 1000 },
-        "tank/sub/fs@snap2" => { "creation" => 2000 }
+        "tank/sub/fs@snap1" => {"creation" => 1000},
+        "tank/sub/fs@snap2" => {"creation" => 2000}
       }
     end
 
@@ -1507,7 +1507,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: [],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{dest}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       expect(ZfsMgmt).to receive(:system_com).with([
@@ -1528,7 +1528,7 @@ RSpec.describe ZfsMgmt do
 
       expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: [])
         .and_raise(ZfsMgmt::ZfsGetError.new("ssh connection failed"))
-      expect($logger).to receive(:error).with("unable to check remote filesystem #{dest}")
+      expect(ZfsMgmt.logger).to receive(:error).with("unable to check remote filesystem #{dest}")
       expect(ZfsMgmt).not_to receive(:system_com)
 
       ZfsMgmt.zfs_send({}, zfs, props, snaps)
@@ -1542,7 +1542,7 @@ RSpec.describe ZfsMgmt do
       dest = "backup/pool/fs"
 
       expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: []).and_return({
-        dest => { "receive_resume_token" => "1-abc-token" }
+        dest => {"receive_resume_token" => "1-abc-token"}
       })
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
@@ -1558,7 +1558,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: [],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{dest}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{dest}@snap2" => {"creation" => 2000, "userrefs" => 0}
       })
 
       ZfsMgmt.zfs_send({}, zfs, props, snaps)
@@ -1589,7 +1589,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: [],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{check_dest}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{check_dest}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       expect(ZfsMgmt).to receive(:system_com).with([
@@ -1619,7 +1619,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: [],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{dest}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{dest}@snap2" => {"creation" => 2000, "userrefs" => 0}
       })
 
       ZfsMgmt.zfs_send(opts, zfs, props, snaps)
@@ -1628,7 +1628,7 @@ RSpec.describe ZfsMgmt do
     it "enforces CLI > config > ZFS user property precedence in .zfs_send" do
       ZfsMgmt.config = ZfsMgmt::Config.from_hash(
         "excludes" => ["mountpoint"],
-        "overrides" => { "readonly" => "on" },
+        "overrides" => {"readonly" => "on"},
         "zfs" => {
           "tank/sub/fs" => {
             "destination" => "config/dest",
@@ -1664,7 +1664,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: ["ssh", "-o", "BatchMode=yes", "cli@host"],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{dest}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
@@ -1681,12 +1681,12 @@ RSpec.describe ZfsMgmt do
     it "applies merged per-zfs excludes and overrides with ** knockouts in .zfs_send" do
       ZfsMgmt.config = ZfsMgmt::Config.from_hash(
         "excludes" => %w[mountpoint sharenfs],
-        "overrides" => { "canmount" => "noauto", "readonly" => "on" },
+        "overrides" => {"canmount" => "noauto", "readonly" => "on"},
         "zfs" => {
           "tank/sub/fs" => {
             "destination" => "config/dest",
             "excludes" => %w[**sharenfs quota],
-            "overrides" => { "canmount" => "**", "compression" => "zstd" }
+            "overrides" => {"canmount" => "**", "compression" => "zstd"}
           }
         }
       )
@@ -1698,14 +1698,14 @@ RSpec.describe ZfsMgmt do
       }
       dest = "config/dest/fs"
 
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: []).and_return({ dest => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: []).and_return({dest => {}})
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: dest,
         types: ["snapshot"],
         command_prefix: [],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{dest}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       opts = Thor::CoreExt::HashWithIndifferentAccess.new(
@@ -1732,7 +1732,7 @@ RSpec.describe ZfsMgmt do
       }
       dest = "backup/pool/fs"
 
-      expect($logger).not_to receive(:warn).with(/remote option is deprecated/)
+      expect(ZfsMgmt.logger).not_to receive(:warn).with(/remote option is deprecated/)
       expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: ["ssh", "-o", "BatchMode=yes", "zfs_recv@drhost"]).and_return({
         dest => {}
       })
@@ -1742,7 +1742,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: ["ssh", "-o", "BatchMode=yes", "zfs_recv@drhost"],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{dest}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
@@ -1766,7 +1766,7 @@ RSpec.describe ZfsMgmt do
       check_dest = "backup/dest/sub/fs"
       recv_target = "backup/dest"
 
-      expect($logger).to receive(:warn).with(/remote option is deprecated/)
+      expect(ZfsMgmt.logger).to receive(:warn).with(/remote option is deprecated/)
       expect(ZfsMgmt).to receive(:zfsget).with(zfs: check_dest, command_prefix: ["ssh", "-o", "BatchMode=yes", "drhost"])
         .and_raise(ZfsMgmt::ZfsDatasetNotFoundError.new("dataset does not exist: #{check_dest}"))
 
@@ -1784,7 +1784,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: ["ssh", "-o", "BatchMode=yes", "drhost"],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{check_dest}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{check_dest}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       expect(ZfsMgmt).to receive(:system_com).with([
@@ -1806,7 +1806,7 @@ RSpec.describe ZfsMgmt do
       opts = Thor::CoreExt::HashWithIndifferentAccess.new(remote: "cli@host")
       dest = "backup/pool/fs"
 
-      expect($logger).to receive(:warn).with(/remote option is deprecated/).at_least(:once)
+      expect(ZfsMgmt.logger).to receive(:warn).with(/remote option is deprecated/).at_least(:once)
       expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: ["ssh", "-o", "BatchMode=yes", "explicit@host"]).and_return({
         dest => {}
       })
@@ -1816,7 +1816,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: ["ssh", "-o", "BatchMode=yes", "explicit@host"],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{dest}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{dest}@snap2" => {"creation" => 2000, "userrefs" => 0}
       })
 
       ZfsMgmt.zfs_send(opts, zfs, props, snaps)
@@ -1839,7 +1839,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: [],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{local_dest}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{local_dest}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       expect(ZfsMgmt).to receive(:zfsget).with(zfs: remote_dest, command_prefix: ["ssh", "-o", "BatchMode=yes", "zfs_recv@drhost"]).and_return({
@@ -1851,7 +1851,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: ["ssh", "-o", "BatchMode=yes", "zfs_recv@drhost"],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{remote_dest}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{remote_dest}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
@@ -1893,7 +1893,7 @@ RSpec.describe ZfsMgmt do
 
       expect(ZfsMgmt).to receive(:zfsget).with(zfs: remote_dest, command_prefix: ["ssh", "-o", "BatchMode=yes", "drhost"])
         .and_raise(ZfsMgmt::ZfsGetError.new("ssh failed"))
-      expect($logger).to receive(:error).with("unable to check remote filesystem #{remote_dest}")
+      expect(ZfsMgmt.logger).to receive(:error).with("unable to check remote filesystem #{remote_dest}")
 
       expect(ZfsMgmt).to receive(:zfsget).with(zfs: local_dest, command_prefix: []).and_return({
         local_dest => {}
@@ -1904,7 +1904,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: [],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{local_dest}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{local_dest}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
@@ -1942,7 +1942,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: [],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{check_local}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{check_local}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       status_fail = instance_double(Process::Status, success?: false, exitstatus: 1)
@@ -1961,7 +1961,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: ["ssh", "-o", "BatchMode=yes", "drhost"],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{check_remote}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{check_remote}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
@@ -1986,7 +1986,7 @@ RSpec.describe ZfsMgmt do
       }
       opts = Thor::CoreExt::HashWithIndifferentAccess.new(remote: "cli@host")
 
-      expect($logger).to receive(:warn).with(/remote option is deprecated \(CLI --remote\)/).once
+      expect(ZfsMgmt.logger).to receive(:warn).with(/remote option is deprecated \(CLI --remote\)/).once
 
       expect(ZfsMgmt).to receive(:zfsget).with(zfs: "backup/pool/fs", command_prefix: ["ssh", "-o", "BatchMode=yes", "cli@host"]).and_return({
         "backup/pool/fs" => {}
@@ -1997,7 +1997,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: ["ssh", "-o", "BatchMode=yes", "cli@host"],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "backup/pool/fs@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "backup/pool/fs@snap2" => {"creation" => 2000, "userrefs" => 0}
       })
 
       expect(ZfsMgmt).to receive(:zfsget).with(zfs: "offsite/pool/fs", command_prefix: ["ssh", "-o", "BatchMode=yes", "explicit@host"]).and_return({
@@ -2009,7 +2009,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: ["ssh", "-o", "BatchMode=yes", "explicit@host"],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "offsite/pool/fs@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "offsite/pool/fs@snap2" => {"creation" => 2000, "userrefs" => 0}
       })
 
       ZfsMgmt.zfs_send(opts, zfs, props, snaps)
@@ -2017,11 +2017,11 @@ RSpec.describe ZfsMgmt do
 
     it "passes merged ssh_config options to both zfsget and zfs recv ssh invocations and honors ** knockouts" do
       ZfsMgmt.config = ZfsMgmt::Config.from_hash(
-        "ssh_config" => { "Compression" => "on", "ConnectTimeout" => "10" },
+        "ssh_config" => {"Compression" => "on", "ConnectTimeout" => "10"},
         "zfs" => {
           "tank/sub" => {
             "destination" => "drhost:backup/dest",
-            "ssh_config" => { "BatchMode" => "no", "Compression" => "yes" }
+            "ssh_config" => {"BatchMode" => "no", "Compression" => "yes"}
           }
         }
       )
@@ -2036,14 +2036,14 @@ RSpec.describe ZfsMgmt do
         "drhost"
       ]
 
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: expected_ssh).and_return({ dest => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: expected_ssh).and_return({dest => {}})
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: dest,
         types: ["snapshot"],
         command_prefix: expected_ssh,
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{dest}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
@@ -2054,7 +2054,7 @@ RSpec.describe ZfsMgmt do
         "'mbuffer -q | zfs recv -s \"#{dest}\"'"
       ]).and_return(status_ok)
 
-      ZfsMgmt.zfs_send({}, zfs, { "zfsmgmt:ssh_config" => "ServerAliveInterval=60" }, snaps)
+      ZfsMgmt.zfs_send({}, zfs, {"zfsmgmt:ssh_config" => "ServerAliveInterval=60"}, snaps)
     end
 
     it "applies mbuffer and mbuffer_size precedence (CLI > per-zfs > top-level > ZFS props > default) in .zfs_send" do
@@ -2073,14 +2073,14 @@ RSpec.describe ZfsMgmt do
       dest = "backup/dest/sub/fs"
       expected_ssh = ["ssh", "-o", "BatchMode=yes", "drhost"]
 
-      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: expected_ssh).and_return({ dest => {} })
+      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: expected_ssh).and_return({dest => {}})
       allow(ZfsMgmt).to receive(:zfsget).with(
         zfs: dest,
         types: ["snapshot"],
         command_prefix: expected_ssh,
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{dest}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
@@ -2091,7 +2091,7 @@ RSpec.describe ZfsMgmt do
         *expected_ssh,
         "'mbuffer -q -m 1G | zfs recv -s \"#{dest}\"'"
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_send({}, zfs, { "zfsmgmt:mbuffer" => "false", "zfsmgmt:mbuffer_size" => "64M" }, snaps)
+      ZfsMgmt.zfs_send({}, zfs, {"zfsmgmt:mbuffer" => "false", "zfsmgmt:mbuffer_size" => "64M"}, snaps)
 
       # CLI --no-mbuffer overrides per-dataset mbuffer = true
       expect(ZfsMgmt).to receive(:system_com).with([
@@ -2099,35 +2099,35 @@ RSpec.describe ZfsMgmt do
         *expected_ssh,
         "'zfs recv -s \"#{dest}\"'"
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_send({ mbuffer: false }, zfs, {}, snaps)
+      ZfsMgmt.zfs_send({mbuffer: false}, zfs, {}, snaps)
 
       # When config omits mbuffer, ZFS user property zfsmgmt:mbuffer=false disables mbuffer
       ZfsMgmt.config = ZfsMgmt::Config.from_hash(
-        "zfs" => { "tank/sub" => { "destination" => "drhost:backup/dest" } }
+        "zfs" => {"tank/sub" => {"destination" => "drhost:backup/dest"}}
       )
       expect(ZfsMgmt).to receive(:system_com).with([
         "zfs", "send", "-i", '"@snap1"', '"tank/sub/fs@snap2"', "|",
         *expected_ssh,
         "'zfs recv -s \"#{dest}\"'"
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_send({}, zfs, { "zfsmgmt:mbuffer" => "false" }, snaps)
+      ZfsMgmt.zfs_send({}, zfs, {"zfsmgmt:mbuffer" => "false"}, snaps)
     end
 
     it "applies --verbose mbuffer, mbuffer_send, and mbuffer_recv to the selected mbuffer invocation(s) in .zfs_send" do
-      local_props = { "zfsmgmt:destination" => "backup/pool", "zfsmgmt:destination@source" => "local" }
+      local_props = {"zfsmgmt:destination" => "backup/pool", "zfsmgmt:destination@source" => "local"}
       local_dest = "backup/pool/fs"
-      allow(ZfsMgmt).to receive(:zfsget).with(zfs: local_dest, command_prefix: []).and_return({ local_dest => {} })
+      allow(ZfsMgmt).to receive(:zfsget).with(zfs: local_dest, command_prefix: []).and_return({local_dest => {}})
       allow(ZfsMgmt).to receive(:zfsget).with(
         zfs: local_dest, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
-      ).and_return({ "#{local_dest}@snap1" => { "creation" => 1000, "userrefs" => 0 } })
+      ).and_return({"#{local_dest}@snap1" => {"creation" => 1000, "userrefs" => 0}})
 
-      remote_props = { "zfsmgmt:destination" => "drhost:offsite/pool", "zfsmgmt:destination@source" => "local" }
+      remote_props = {"zfsmgmt:destination" => "drhost:offsite/pool", "zfsmgmt:destination@source" => "local"}
       remote_dest = "offsite/pool/fs"
       expected_ssh = ["ssh", "-o", "BatchMode=yes", "drhost"]
-      allow(ZfsMgmt).to receive(:zfsget).with(zfs: remote_dest, command_prefix: expected_ssh).and_return({ remote_dest => {} })
+      allow(ZfsMgmt).to receive(:zfsget).with(zfs: remote_dest, command_prefix: expected_ssh).and_return({remote_dest => {}})
       allow(ZfsMgmt).to receive(:zfsget).with(
         zfs: remote_dest, types: ["snapshot"], command_prefix: expected_ssh, properties: ["creation", "userrefs"]
-      ).and_return({ "#{remote_dest}@snap1" => { "creation" => 1000, "userrefs" => 0 } })
+      ).and_return({"#{remote_dest}@snap1" => {"creation" => 1000, "userrefs" => 0}})
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
 
@@ -2137,7 +2137,7 @@ RSpec.describe ZfsMgmt do
         "mbuffer", "|",
         "zfs", "recv", "-s", "\"#{local_dest}\""
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_send({ verbose: "mbuffer" }, zfs, local_props, snaps)
+      ZfsMgmt.zfs_send({verbose: "mbuffer"}, zfs, local_props, snaps)
 
       # Local send with --verbose mbuffer_send omits -q; mbuffer_recv keeps -q
       expect(ZfsMgmt).to receive(:system_com).with([
@@ -2145,14 +2145,14 @@ RSpec.describe ZfsMgmt do
         "mbuffer", "|",
         "zfs", "recv", "-s", "\"#{local_dest}\""
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_send({ verbose: "mbuffer_send" }, zfs, local_props, snaps)
+      ZfsMgmt.zfs_send({verbose: "mbuffer_send"}, zfs, local_props, snaps)
 
       expect(ZfsMgmt).to receive(:system_com).with([
         "zfs", "send", "-i", '"@snap1"', '"tank/sub/fs@snap2"', "|",
         "mbuffer", "-q", "|",
         "zfs", "recv", "-s", "\"#{local_dest}\""
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_send({ verbose: "mbuffer_recv" }, zfs, local_props, snaps)
+      ZfsMgmt.zfs_send({verbose: "mbuffer_recv"}, zfs, local_props, snaps)
 
       # Remote send with --verbose mbuffer: send-side keeps -q, remote recv-side omits -q
       expect(ZfsMgmt).to receive(:system_com).with([
@@ -2161,7 +2161,7 @@ RSpec.describe ZfsMgmt do
         *expected_ssh,
         "'mbuffer | zfs recv -s \"#{remote_dest}\"'"
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_send({ verbose: "mbuffer" }, zfs, remote_props, snaps)
+      ZfsMgmt.zfs_send({verbose: "mbuffer"}, zfs, remote_props, snaps)
 
       # Remote send with --verbose mbuffer_send: send-side omits -q, remote recv-side keeps -q
       expect(ZfsMgmt).to receive(:system_com).with([
@@ -2170,7 +2170,7 @@ RSpec.describe ZfsMgmt do
         *expected_ssh,
         "'mbuffer -q | zfs recv -s \"#{remote_dest}\"'"
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_send({ verbose: "mbuffer_send" }, zfs, remote_props, snaps)
+      ZfsMgmt.zfs_send({verbose: "mbuffer_send"}, zfs, remote_props, snaps)
 
       # Remote send with --verbose mbuffer_recv: send-side keeps -q, remote recv-side omits -q
       expect(ZfsMgmt).to receive(:system_com).with([
@@ -2179,7 +2179,7 @@ RSpec.describe ZfsMgmt do
         *expected_ssh,
         "'mbuffer | zfs recv -s \"#{remote_dest}\"'"
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_send({ verbose: "mbuffer_recv" }, zfs, remote_props, snaps)
+      ZfsMgmt.zfs_send({verbose: "mbuffer_recv"}, zfs, remote_props, snaps)
 
       # Multi-destination (local + remote) with --verbose mbuffer
       mixed_props = {
@@ -2197,7 +2197,7 @@ RSpec.describe ZfsMgmt do
         *expected_ssh,
         "'mbuffer | zfs recv -s \"#{remote_dest}\"'"
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_send({ verbose: "mbuffer" }, zfs, mixed_props, snaps)
+      ZfsMgmt.zfs_send({verbose: "mbuffer"}, zfs, mixed_props, snaps)
     end
 
     it "omits BatchMode when knocked out via BatchMode=** in zfsmgmt:ssh_config or config" do
@@ -2205,7 +2205,7 @@ RSpec.describe ZfsMgmt do
         "zfs" => {
           "tank/sub/fs" => {
             "destination" => "drhost:backup/dest",
-            "ssh_config" => { "BatchMode" => "**", "ConnectTimeout" => "15" }
+            "ssh_config" => {"BatchMode" => "**", "ConnectTimeout" => "15"}
           }
         }
       )
@@ -2213,14 +2213,14 @@ RSpec.describe ZfsMgmt do
       dest = "backup/dest/fs"
       expected_ssh = ["ssh", "-o", "ConnectTimeout=15", "drhost"]
 
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: expected_ssh).and_return({ dest => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: expected_ssh).and_return({dest => {}})
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: dest,
         types: ["snapshot"],
         command_prefix: expected_ssh,
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{dest}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{dest}@snap2" => {"creation" => 2000, "userrefs" => 0}
       })
 
       ZfsMgmt.zfs_send({}, zfs, {}, snaps)
@@ -2252,7 +2252,7 @@ RSpec.describe ZfsMgmt do
 
   describe ".zfs_send_all" do
     it "skips received filesystems, non-local replicated descendants, and filesystems without destination" do
-      snaps = { "tank/valid@s1" => { "creation" => 1000 } }
+      snaps = {"tank/valid@s1" => {"creation" => 1000}}
       received = ZfsMgmt::Zfs.from_zfs_props("tank/received", {
         "zfsmgmt:send" => "true", "zfsmgmt:send@source" => "received",
         "zfsmgmt:destination" => "b/p", "zfsmgmt:destination@source" => "received"
@@ -2274,9 +2274,9 @@ RSpec.describe ZfsMgmt do
       allow(ZfsMgmt).to receive(:zfs_managed_list).and_return([received, rep_child, nodest, valid])
 
       expect(ZfsMgmt).not_to receive(:zfsget)
-      expect(ZfsMgmt).to receive(:zfs_send).once.with({ filter: ".+" }, valid)
+      expect(ZfsMgmt).to receive(:zfs_send).once.with({filter: ".+"}, valid)
 
-      ZfsMgmt.zfs_send_all({ filter: ".+" })
+      ZfsMgmt.zfs_send_all({filter: ".+"})
       expect(received.snapshots_loaded?).to eq(false)
       expect(rep_child.snapshots_loaded?).to eq(false)
       expect(nodest.snapshots_loaded?).to eq(false)
@@ -2287,8 +2287,8 @@ RSpec.describe ZfsMgmt do
     let(:local_ds) { "backup/sub/fs" }
     let(:source_snaps) do
       {
-        "tank/sub/fs@snap1" => { "creation" => 1000, "userrefs" => 0 },
-        "tank/sub/fs@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "tank/sub/fs@snap1" => {"creation" => 1000, "userrefs" => 0},
+        "tank/sub/fs@snap2" => {"creation" => 2000, "userrefs" => 0}
       }
     end
 
@@ -2313,8 +2313,8 @@ RSpec.describe ZfsMgmt do
       src_path = "tank/backup/sub/fs"
       expected_ssh = ["ssh", "-o", "BatchMode=yes", "zfs_send@srchost"]
       snaps = {
-        "#{src_path}@snap1" => { "creation" => 1000, "userrefs" => 0 },
-        "#{src_path}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{src_path}@snap1" => {"creation" => 1000, "userrefs" => 0},
+        "#{src_path}@snap2" => {"creation" => 2000, "userrefs" => 0}
       }
 
       expect(ZfsMgmt).to receive(:zfsget).with(
@@ -2342,7 +2342,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: [],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{local_ds}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{local_ds}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       expect(ZfsMgmt).to receive(:system_com).with([
@@ -2378,14 +2378,14 @@ RSpec.describe ZfsMgmt do
         properties: ["creation", "userrefs"]
       ).and_return(source_snaps)
 
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: []).and_return({ local_ds => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: []).and_return({local_ds => {}})
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: local_ds,
         types: ["snapshot"],
         command_prefix: [],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{local_ds}@snap1" => { "creation" => 1000, "userrefs" => 0 }
+        "#{local_ds}@snap1" => {"creation" => 1000, "userrefs" => 0}
       })
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
@@ -2414,7 +2414,7 @@ RSpec.describe ZfsMgmt do
       ).and_return(source_snaps)
 
       expect(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: []).and_return({
-        local_ds => { "receive_resume_token" => "1-resume-token" }
+        local_ds => {"receive_resume_token" => "1-resume-token"}
       })
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
@@ -2432,7 +2432,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: [],
         properties: ["creation", "userrefs"]
       ).and_return({
-        "#{local_ds}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{local_ds}@snap2" => {"creation" => 2000, "userrefs" => 0}
       })
 
       ZfsMgmt.zfs_recv({}, local_ds, props)
@@ -2440,7 +2440,7 @@ RSpec.describe ZfsMgmt do
 
     it "supports --verbose mbuffer, mbuffer_send, mbuffer_recv, pv, and ssh_config on remote zfs_recv" do
       ZfsMgmt.config = ZfsMgmt::Config.from_hash(
-        "ssh_config" => { "Compression" => "yes" },
+        "ssh_config" => {"Compression" => "yes"},
         "zfs" => {
           "backup/sub/fs" => {
             "source" => "srchost:tank/sub",
@@ -2454,10 +2454,10 @@ RSpec.describe ZfsMgmt do
       allow(ZfsMgmt).to receive(:zfsget).with(
         zfs: src_path, types: ["snapshot"], command_prefix: expected_ssh, properties: ["creation", "userrefs"]
       ).and_return(source_snaps)
-      allow(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: []).and_return({ local_ds => {} })
+      allow(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: []).and_return({local_ds => {}})
       allow(ZfsMgmt).to receive(:zfsget).with(
         zfs: local_ds, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
-      ).and_return({ "#{local_ds}@snap1" => { "creation" => 1000, "userrefs" => 0 } })
+      ).and_return({"#{local_ds}@snap1" => {"creation" => 1000, "userrefs" => 0}})
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
 
@@ -2469,7 +2469,7 @@ RSpec.describe ZfsMgmt do
         "mbuffer", "-m", "512M", "|",
         "zfs", "recv", "-s", "\"#{local_ds}\""
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_recv({ verbose: "mbuffer" }, local_ds, {})
+      ZfsMgmt.zfs_recv({verbose: "mbuffer"}, local_ds, {})
 
       # --verbose mbuffer_send makes remote send-side mbuffer verbose
       expect(ZfsMgmt).to receive(:system_com).with([
@@ -2479,7 +2479,7 @@ RSpec.describe ZfsMgmt do
         "mbuffer", "-q", "-m", "512M", "|",
         "zfs", "recv", "-s", "\"#{local_ds}\""
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_recv({ verbose: "mbuffer_send" }, local_ds, {})
+      ZfsMgmt.zfs_recv({verbose: "mbuffer_send"}, local_ds, {})
 
       # --verbose pv estimates over ssh and inserts pv
       expect(ZfsMgmt).to receive(:`).with("ssh -o BatchMode=yes -o Compression=yes srchost 'zfs send -n -P -i \"@snap1\" \"#{src_path}@snap2\"' 2>&1")
@@ -2492,7 +2492,7 @@ RSpec.describe ZfsMgmt do
         "pv", "-prb", "-e", "-s", 2048, "|",
         "zfs", "recv", "-s", "\"#{local_ds}\""
       ]).ordered.and_return(status_ok)
-      ZfsMgmt.zfs_recv({ verbose: "pv", pv_binary: "pv" }, local_ds, {})
+      ZfsMgmt.zfs_recv({verbose: "pv", pv_binary: "pv"}, local_ds, {})
     end
 
     it "supports discard_first, noop, and already-synced skip in .zfs_recv" do
@@ -2506,10 +2506,10 @@ RSpec.describe ZfsMgmt do
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: src_path, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
       ).and_return(source_snaps)
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: []).and_return({ local_ds => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: []).and_return({local_ds => {}})
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: local_ds, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
-      ).and_return({ "#{local_ds}@snap1" => { "creation" => 1000, "userrefs" => 0 } })
+      ).and_return({"#{local_ds}@snap1" => {"creation" => 1000, "userrefs" => 0}})
 
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
       expect(ZfsMgmt).to receive(:system_com).with([
@@ -2525,17 +2525,17 @@ RSpec.describe ZfsMgmt do
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: src_path, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
       ).and_return(source_snaps)
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: []).and_return({ local_ds => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: []).and_return({local_ds => {}})
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: local_ds, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
-      ).and_return({ "#{local_ds}@snap2" => { "creation" => 2000, "userrefs" => 0 } })
+      ).and_return({"#{local_ds}@snap2" => {"creation" => 2000, "userrefs" => 0}})
 
       expect(ZfsMgmt).not_to receive(:system_com)
       ZfsMgmt.zfs_recv({}, local_ds, props)
     end
 
     it "logs errors and aborts cleanly when source snapshots or local dataset checks fail" do
-      props = { "zfsmgmt:source" => "srchost:tank/sub", "zfsmgmt:source@source" => "local" }
+      props = {"zfsmgmt:source" => "srchost:tank/sub", "zfsmgmt:source@source" => "local"}
 
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: "tank/sub/fs",
@@ -2543,7 +2543,7 @@ RSpec.describe ZfsMgmt do
         command_prefix: ["ssh", "-o", "BatchMode=yes", "srchost"],
         properties: ["creation", "userrefs"]
       ).and_raise(ZfsMgmt::ZfsGetError.new("ssh failed"))
-      expect($logger).to receive(:error).with("unable to get source snapshot information for tank/sub/fs")
+      expect(ZfsMgmt.logger).to receive(:error).with("unable to get source snapshot information for tank/sub/fs")
       expect(ZfsMgmt).not_to receive(:system_com)
       ZfsMgmt.zfs_recv({}, local_ds, props)
 
@@ -2555,14 +2555,14 @@ RSpec.describe ZfsMgmt do
       ).and_return(source_snaps)
       expect(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: [])
         .and_raise(ZfsMgmt::ZfsGetError.new("local zfs error"))
-      expect($logger).to receive(:error).with("unable to check local filesystem #{local_ds}")
+      expect(ZfsMgmt.logger).to receive(:error).with("unable to check local filesystem #{local_ds}")
       ZfsMgmt.zfs_recv({}, local_ds, props)
     end
   end
 
   describe ".zfs_recv_all" do
     before do
-      ZfsMgmt.global_options = { zfs_binary: "zfs", mbuffer_binary: "mbuffer" }
+      ZfsMgmt.global_options = {zfs_binary: "zfs", mbuffer_binary: "mbuffer"}
     end
 
     it "enumerates source descendants via zfs_list_datasets for recv=true, discovers missing local children and volumes, and deduplicates existing descendants" do
@@ -2592,7 +2592,7 @@ RSpec.describe ZfsMgmt do
       }
 
       expect(ZfsMgmt).to receive(:zfsget).with(properties: ["all"]).and_return(local_datasets)
-      expect($logger).to receive(:error).with("backup/nosrc: you must specify a source zfs path via the user property zfsmgmt:source, skipping")
+      expect(ZfsMgmt.logger).to receive(:error).with("backup/nosrc: you must specify a source zfs path via the user property zfsmgmt:source, skipping")
 
       expect(ZfsMgmt).to receive(:zfs_list_datasets).once.with(
         zfs: "tank/p/valid",
@@ -2611,7 +2611,7 @@ RSpec.describe ZfsMgmt do
         received_targets << [zfs_obj.name, zfs_obj.source, zfs_obj.type]
       end
 
-      ZfsMgmt.zfs_recv_all({ filter: ".+" })
+      ZfsMgmt.zfs_recv_all({filter: ".+"})
 
       expect(received_targets).to eq([
         ["backup/valid", "srchost:tank/p/valid", "filesystem"],
@@ -2675,7 +2675,7 @@ RSpec.describe ZfsMgmt do
         received_names << [zfs_obj.name, zfs_obj.source]
       end
 
-      ZfsMgmt.zfs_recv_all({ filter: ".+" })
+      ZfsMgmt.zfs_recv_all({filter: ".+"})
       expect(received_names).to eq([
         ["backup/prod", "srchost:tank/prod"],
         ["backup/prod/data", "srchost:tank/prod/data"],
@@ -2715,7 +2715,7 @@ RSpec.describe ZfsMgmt do
         zfs: "tank/err/err", types: ["filesystem", "volume"], recursive: true,
         command_prefix: ["ssh", "-o", "BatchMode=yes", "downhost"]
       ).and_raise(ZfsMgmt::ZfsGetError.new("ssh failed"))
-      expect($logger).to receive(:error).with("unable to list source datasets for tank/err/err")
+      expect(ZfsMgmt.logger).to receive(:error).with("unable to list source datasets for tank/err/err")
 
       expect(ZfsMgmt).to receive(:zfs_list_datasets).with(
         zfs: "tank/parent/override", types: ["filesystem", "volume"], recursive: true, command_prefix: []
@@ -2736,7 +2736,7 @@ RSpec.describe ZfsMgmt do
         received << [zfs_obj.name, zfs_obj.source]
       end
 
-      ZfsMgmt.zfs_recv_all({ filter: ".+" })
+      ZfsMgmt.zfs_recv_all({filter: ".+"})
       expect(received).to eq([
         ["backup/local_only", "tank/local_only/local_only"],
         ["backup/override", "tank/parent/override"],
@@ -2815,7 +2815,7 @@ RSpec.describe ZfsMgmt do
         require "rbconfig"
 
         Dir.mktmpdir do |tmpdir|
-          env = { "XDG_STATE_HOME" => tmpdir }
+          env = {"XDG_STATE_HOME" => tmpdir}
           db_path = File.join(tmpdir, "zfs_mgmt", "send_state.pstore")
 
           help_out, help_err, help_status = run_zfsmgr(env)
@@ -2825,7 +2825,7 @@ RSpec.describe ZfsMgmt do
           ts = Time.now.to_i - 600
           prev_opts = ZfsMgmt.global_options
           begin
-            ZfsMgmt.global_options = { state_db: db_path }
+            ZfsMgmt.global_options = {state_db: db_path}
             ZfsMgmt.record_send_state("tank/a", 0, destination: "backup/a", timestamp: ts)
             ZfsMgmt.record_send_state("prodhost:tank/b", 0, destination: "backup/b", timestamp: ts, operation: "recv")
           ensure
@@ -2878,13 +2878,13 @@ RSpec.describe ZfsMgmt do
 
   describe ".lock and .unlock" do
     it "returns nil when lock option is false" do
-      expect(ZfsMgmt.lock({ lock: false })).to be_nil
+      expect(ZfsMgmt.lock({lock: false})).to be_nil
     end
 
     it "acquires and releases an exclusive file lock" do
       Dir.mktmpdir do |tmpdir|
         lock_file = File.join(tmpdir, "zfsmgr.lock")
-        lock = ZfsMgmt.lock({ lock: true, lock_file: lock_file, lock_wait: 2 })
+        lock = ZfsMgmt.lock({lock: true, lock_file: lock_file, lock_wait: 2})
         expect(lock).to be_a(File)
         expect(File.exist?(lock_file)).to be(true)
         ZfsMgmt.unlock(lock)
@@ -2894,7 +2894,7 @@ RSpec.describe ZfsMgmt do
 
     it "raises Errno::ENOENT when lock file directory does not exist" do
       expect {
-        ZfsMgmt.lock({ lock: true, lock_file: "/nonexistent_dir_12345/zfsmgr.lock", lock_wait: 1 })
+        ZfsMgmt.lock({lock: true, lock_file: "/nonexistent_dir_12345/zfsmgr.lock", lock_wait: 1})
       }.to raise_error(Errno::ENOENT)
     end
   end
@@ -2942,14 +2942,14 @@ RSpec.describe ZfsMgmt do
 
     describe ".backup" do
       before do
-        ZfsMgmt.global_options = { "zfs_binary" => "zfs" }
+        ZfsMgmt.global_options = {"zfs_binary" => "zfs"}
       end
 
       it "performs an incremental restic backup, sets hold on current snapshot, and releases obsolete holds" do
         zfs_snapshots = {
-          "tank/fs@old_held" => { "creation" => 1000, "userrefs" => 1 },
-          "tank/fs@s1"       => { "creation" => 2000, "userrefs" => 1 },
-          "tank/fs@s2"       => { "creation" => 3000, "userrefs" => 0 }
+          "tank/fs@old_held" => {"creation" => 1000, "userrefs" => 1},
+          "tank/fs@s1" => {"creation" => 2000, "userrefs" => 1},
+          "tank/fs@s2" => {"creation" => 3000, "userrefs" => 0}
         }
         zfs_obj = ZfsMgmt::Zfs.new(
           name: "tank/fs",
@@ -2969,7 +2969,7 @@ RSpec.describe ZfsMgmt do
         }
         allow(ZfsMgmt::Restic).to receive(:restic_snapshots).and_return([
           [restic_snap_s1],
-          { "tank/fs@s1" => restic_snap_s1 }
+          {"tank/fs@s1" => restic_snap_s1}
         ])
 
         expect(ZfsMgmt).to receive(:zfs_holds).with("tank/fs@s2").and_return([])
@@ -2993,18 +2993,18 @@ RSpec.describe ZfsMgmt do
       end
 
       it "skips backup when latest snapshot already exists in restic index" do
-        zfs_snapshots = { "tank/fs@s1" => { "creation" => 1000, "userrefs" => 1 } }
+        zfs_snapshots = {"tank/fs@s1" => {"creation" => 1000, "userrefs" => 1}}
         zfs_obj = ZfsMgmt::Zfs.new(name: "tank/fs", restic_backup: true, snapshots: zfs_snapshots)
         allow(ZfsMgmt).to receive(:zfs_managed_list).and_return([zfs_obj])
 
-        restic_snap_s1 = { "zfsmgmt:snapshot" => "tank/fs@s1", "zfsmgmt:level" => 0 }
+        restic_snap_s1 = {"zfsmgmt:snapshot" => "tank/fs@s1", "zfsmgmt:level" => 0}
         allow(ZfsMgmt::Restic).to receive(:restic_snapshots).and_return([
           [restic_snap_s1],
-          { "tank/fs@s1" => restic_snap_s1 }
+          {"tank/fs@s1" => restic_snap_s1}
         ])
 
         expect(ZfsMgmt).not_to receive(:system_com)
-        ZfsMgmt::Restic.backup(backup_level: 2, options: { "filter" => ".+" })
+        ZfsMgmt::Restic.backup(backup_level: 2, options: {"filter" => ".+"})
       end
     end
   end
@@ -3022,8 +3022,8 @@ RSpec.describe ZfsMgmt do
 
       before do
         allow(ZfsMgmt).to receive(:zfs_managed_list).and_return([
-          ZfsMgmt::Zfs.new(name: "tank/stale", snapshots: { "tank/stale@oldsnap" => { "creation" => stale_time } }),
-          ZfsMgmt::Zfs.new(name: "tank/fresh", snapshots: { "tank/fresh@newsnap" => { "creation" => fresh_time } })
+          ZfsMgmt::Zfs.new(name: "tank/stale", snapshots: {"tank/stale@oldsnap" => {"creation" => stale_time}}),
+          ZfsMgmt::Zfs.new(name: "tank/fresh", snapshots: {"tank/fresh@newsnap" => {"creation" => fresh_time}})
         ])
       end
 
@@ -3050,8 +3050,8 @@ RSpec.describe ZfsMgmt do
           ZfsMgmt::Zfs.new(
             name: "tank/fs",
             snapshots: {
-              "tank/fs@s1" => { "creation" => 1000, "userrefs" => 0 },
-              "tank/fs@s2" => { "creation" => 2000, "userrefs" => 2 }
+              "tank/fs@s1" => {"creation" => 1000, "userrefs" => 0},
+              "tank/fs@s2" => {"creation" => 2000, "userrefs" => 2}
             }
           )
         ])
@@ -3108,7 +3108,7 @@ RSpec.describe ZfsMgmt do
 
   describe ".zfs_holds, .zfs_hold, and .zfs_release" do
     before do
-      ZfsMgmt.global_options = { "zfs_binary" => "zfs" }
+      ZfsMgmt.global_options = {"zfs_binary" => "zfs"}
     end
 
     it "parses tab-separated hold names from zfs holds -H output" do
@@ -3147,8 +3147,8 @@ RSpec.describe ZfsMgmt do
     let(:zfs) { "tank/sub/fs" }
     let(:snaps) do
       {
-        "tank/sub/fs@snap1" => { "creation" => 1000, "userrefs" => 0 },
-        "tank/sub/fs@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "tank/sub/fs@snap1" => {"creation" => 1000, "userrefs" => 0},
+        "tank/sub/fs@snap2" => {"creation" => 2000, "userrefs" => 0}
       }
     end
 
@@ -3195,23 +3195,23 @@ RSpec.describe ZfsMgmt do
     it "respects hold and hold_tag precedence across CLI, per-zfs config, top-level config, ZFS props, and defaults" do
       expect(ZfsMgmt.hold_enabled?({}, {})).to eq(false)
       expect(ZfsMgmt.resolve_hold_tag({}, {})).to eq("zfsmgmt")
-      expect(ZfsMgmt.hold_enabled?({}, { "zfsmgmt:hold" => "on" })).to eq(true)
-      expect(ZfsMgmt.resolve_hold_tag({}, { "zfsmgmt:hold_tag" => "prop_tag" })).to eq("prop_tag")
+      expect(ZfsMgmt.hold_enabled?({}, {"zfsmgmt:hold" => "on"})).to eq(true)
+      expect(ZfsMgmt.resolve_hold_tag({}, {"zfsmgmt:hold_tag" => "prop_tag"})).to eq("prop_tag")
 
       ZfsMgmt.config = ZfsMgmt::Config.from_hash(
         "hold" => false,
         "hold_tag" => "top_tag",
         "zfs" => {
-          "tank/enabled" => { "hold" => true, "hold_tag" => "ds_tag" },
+          "tank/enabled" => {"hold" => true, "hold_tag" => "ds_tag"},
           "tank/toponly" => {}
         }
       )
 
-      top_only = ZfsMgmt.build_zfs_from_props("tank/toponly", { "zfsmgmt:hold" => "true", "zfsmgmt:hold_tag" => "prop_tag" })
+      top_only = ZfsMgmt.build_zfs_from_props("tank/toponly", {"zfsmgmt:hold" => "true", "zfsmgmt:hold_tag" => "prop_tag"})
       expect(ZfsMgmt.hold_enabled?({}, top_only)).to eq(false)
       expect(ZfsMgmt.resolve_hold_tag({}, top_only)).to eq("top_tag")
 
-      ds_on = ZfsMgmt.build_zfs_from_props("tank/enabled", { "zfsmgmt:hold" => "false", "zfsmgmt:hold_tag" => "prop_tag" })
+      ds_on = ZfsMgmt.build_zfs_from_props("tank/enabled", {"zfsmgmt:hold" => "false", "zfsmgmt:hold_tag" => "prop_tag"})
       expect(ZfsMgmt.hold_enabled?({}, ds_on)).to eq(true)
       expect(ZfsMgmt.resolve_hold_tag({}, ds_on)).to eq("ds_tag")
 
@@ -3250,7 +3250,7 @@ RSpec.describe ZfsMgmt do
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: dest, types: ["snapshot"], command_prefix: ssh, properties: ["creation", "userrefs"]
       ).ordered.and_return({
-        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 1 }
+        "#{dest}@snap1" => {"creation" => 1000, "userrefs" => 1}
       })
       expect(ZfsMgmt).to receive(:zfs_hold).with(tag, "#{zfs}@snap2", recursive: false, command_prefix: []).ordered
       expect(ZfsMgmt).to receive(:system_com).with([
@@ -3277,14 +3277,14 @@ RSpec.describe ZfsMgmt do
       }
       dest = "backup/dest/fs"
       tag = "zfsmgmt:send:local:backup/dest/fs"
-      single_snap = { "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 0 } }
+      single_snap = {"#{zfs}@snap1" => {"creation" => 1000, "userrefs" => 0}}
 
       allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: [])
         .and_raise(ZfsMgmt::ZfsDatasetNotFoundError.new("missing"))
 
       expect(ZfsMgmt).to receive(:zfs_hold).with(tag, "#{zfs}@snap1", recursive: false, command_prefix: [])
         .and_raise("hold failed")
-      expect($logger).to receive(:error).with(/unable to ensure hold #{Regexp.escape(tag)} on #{zfs}@snap1/)
+      expect(ZfsMgmt.logger).to receive(:error).with(/unable to ensure hold #{Regexp.escape(tag)} on #{zfs}@snap1/)
       expect(ZfsMgmt).not_to receive(:system_com)
       ZfsMgmt.zfs_send({}, zfs, props, single_snap)
     end
@@ -3297,7 +3297,7 @@ RSpec.describe ZfsMgmt do
       }
       dest = "backup/dest/fs"
       tag = "zfsmgmt:send:local:backup/dest/fs"
-      single_snap = { "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 0 } }
+      single_snap = {"#{zfs}@snap1" => {"creation" => 1000, "userrefs" => 0}}
 
       allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: [])
         .and_raise(ZfsMgmt::ZfsDatasetNotFoundError.new("missing"))
@@ -3320,17 +3320,17 @@ RSpec.describe ZfsMgmt do
       other_leg_tag = "zfsmgmt:send:otherhost:offsite/dest/fs"
       ssh = ["ssh", "-o", "BatchMode=yes", "drhost"]
       send_snaps_with_stale = {
-        "#{zfs}@snap0" => { "creation" => 500,  "userrefs" => 2 }, # stale hold + unrelated hold
-        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 2 }, # previous common snap + other leg hold
-        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }  # new snap
+        "#{zfs}@snap0" => {"creation" => 500, "userrefs" => 2}, # stale hold + unrelated hold
+        "#{zfs}@snap1" => {"creation" => 1000, "userrefs" => 2}, # previous common snap + other leg hold
+        "#{zfs}@snap2" => {"creation" => 2000, "userrefs" => 0}  # new snap
       }
       recv_snaps_with_stale = {
-        "#{dest}@snap0" => { "creation" => 500,  "userrefs" => 1 }, # unrelated hold only
-        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 1 }  # previous common snap
+        "#{dest}@snap0" => {"creation" => 500, "userrefs" => 1}, # unrelated hold only
+        "#{dest}@snap1" => {"creation" => 1000, "userrefs" => 1}  # previous common snap
       }
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
 
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: ssh).and_return({ dest => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: ssh).and_return({dest => {}})
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: dest, types: ["snapshot"], command_prefix: ssh, properties: ["creation", "userrefs"]
       ).and_return(recv_snaps_with_stale)
@@ -3370,19 +3370,19 @@ RSpec.describe ZfsMgmt do
       downstream_send_tag = "zfsmgmt:send:hostc:offsite/sub/fs"
       ssh = ["ssh", "-o", "BatchMode=yes", "srchost"]
       src_snaps = {
-        "#{src_path}@snap1" => { "creation" => 1000, "userrefs" => 1 },
-        "#{src_path}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{src_path}@snap1" => {"creation" => 1000, "userrefs" => 1},
+        "#{src_path}@snap2" => {"creation" => 2000, "userrefs" => 0}
       }
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
 
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: src_path, types: ["snapshot"], command_prefix: ssh, properties: ["creation", "userrefs"]
       ).and_return(src_snaps)
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: []).and_return({ local_ds => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: local_ds, command_prefix: []).and_return({local_ds => {}})
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: local_ds, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
       ).and_return({
-        "#{local_ds}@snap1" => { "creation" => 1000, "userrefs" => 2 }
+        "#{local_ds}@snap1" => {"creation" => 1000, "userrefs" => 2}
       })
 
       expect(ZfsMgmt).to receive(:zfs_hold).with(recv_tag, "#{src_path}@snap2", recursive: true, command_prefix: ssh).ordered
@@ -3411,17 +3411,17 @@ RSpec.describe ZfsMgmt do
         "zfsmgmt:hold" => "true"
       }
       multi_snaps = {
-        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 2 },
-        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{zfs}@snap1" => {"creation" => 1000, "userrefs" => 2},
+        "#{zfs}@snap2" => {"creation" => 2000, "userrefs" => 0}
       }
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
       status_fail = instance_double(Process::Status, success?: false, exitstatus: 1)
 
       # Dest 1 succeeds: holds snap2 with tag1, releases ONLY tag1 on snap1 (leaving tag2 intact)
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest1, command_prefix: []).and_return({ dest1 => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest1, command_prefix: []).and_return({dest1 => {}})
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: dest1, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
-      ).and_return({ "#{dest1}@snap1" => { "creation" => 1000, "userrefs" => 1 } })
+      ).and_return({"#{dest1}@snap1" => {"creation" => 1000, "userrefs" => 1}})
       expect(ZfsMgmt).to receive(:zfs_hold).with(tag1, "#{zfs}@snap2", recursive: false, command_prefix: []).once
       expect(ZfsMgmt).to receive(:system_com).with(array_including('"backup1/fs"')).and_return(status_ok)
       expect(ZfsMgmt).to receive(:zfs_holds).with("#{dest1}@snap2", recursive: false, command_prefix: []).and_return([])
@@ -3433,10 +3433,10 @@ RSpec.describe ZfsMgmt do
       expect(ZfsMgmt).to receive(:zfs_release).with(tag1, "#{dest1}@snap1", recursive: false, command_prefix: [])
 
       # Dest 2 sees snap2 held with tag1, adds tag2, fails transfer, and releases ONLY tag2 (leaving tag1 on snap2)
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest2, command_prefix: []).and_return({ dest2 => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: dest2, command_prefix: []).and_return({dest2 => {}})
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: dest2, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
-      ).and_return({ "#{dest2}@snap1" => { "creation" => 1000, "userrefs" => 1 } })
+      ).and_return({"#{dest2}@snap1" => {"creation" => 1000, "userrefs" => 1}})
       expect(ZfsMgmt).to receive(:zfs_holds).with("#{zfs}@snap2", recursive: false, command_prefix: []).and_return([tag1])
       expect(ZfsMgmt).to receive(:zfs_hold).with(tag2, "#{zfs}@snap2", recursive: false, command_prefix: []).once
       expect(ZfsMgmt).to receive(:system_com).with(array_including('"backup2/fs"')).and_return(status_fail)
@@ -3453,7 +3453,7 @@ RSpec.describe ZfsMgmt do
         "zfsmgmt:hold" => "true",
         "zfsmgmt:send_holds" => "true"
       }
-      expect($logger).to receive(:error).with("#{zfs}: hold and send_holds cannot both be enabled, skipping")
+      expect(ZfsMgmt.logger).to receive(:error).with("#{zfs}: hold and send_holds cannot both be enabled, skipping")
       expect(ZfsMgmt).not_to receive(:zfsget)
       expect(ZfsMgmt).not_to receive(:zfs_hold)
       expect(ZfsMgmt).not_to receive(:system_com)
@@ -3469,7 +3469,7 @@ RSpec.describe ZfsMgmt do
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: "tank/sub/fs", types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
       ).and_return(snaps)
-      expect($logger).to receive(:error).with("tank/sub/fs: hold and send_holds cannot both be enabled, skipping")
+      expect(ZfsMgmt.logger).to receive(:error).with("tank/sub/fs: hold and send_holds cannot both be enabled, skipping")
       expect(ZfsMgmt).not_to receive(:zfs_hold)
       expect(ZfsMgmt).not_to receive(:system_com)
       ZfsMgmt.zfs_recv(Thor::CoreExt::HashWithIndifferentAccess.new(hold: true), "backup/sub/fs", recv_props)
@@ -3486,10 +3486,10 @@ RSpec.describe ZfsMgmt do
       tag = "zfsmgmt:send:local:backup/dest/fs"
       status_ok = instance_double(Process::Status, success?: true, exitstatus: 0)
 
-      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: []).and_return({ dest => {} })
+      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: []).and_return({dest => {}})
       allow(ZfsMgmt).to receive(:zfsget).with(
         zfs: dest, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
-      ).and_return({ "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 1 } })
+      ).and_return({"#{dest}@snap1" => {"creation" => 1000, "userrefs" => 1}})
 
       # --no-holds disables send_holds so hold lifecycle runs
       expect(ZfsMgmt).to receive(:zfs_hold).with(tag, "#{zfs}@snap2", recursive: false, command_prefix: [])
@@ -3506,8 +3506,8 @@ RSpec.describe ZfsMgmt do
       expect(ZfsMgmt).to receive(:zfs_release).with(tag, "#{dest}@snap1", recursive: false, command_prefix: [])
 
       ZfsMgmt.zfs_send(Thor::CoreExt::HashWithIndifferentAccess.new(holds: false), zfs, props, {
-        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 1 },
-        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{zfs}@snap1" => {"creation" => 1000, "userrefs" => 1},
+        "#{zfs}@snap2" => {"creation" => 2000, "userrefs" => 0}
       })
 
       # --no-hold disables hold so zfs send -h runs without managing holds
@@ -3519,8 +3519,8 @@ RSpec.describe ZfsMgmt do
       ]).and_return(status_ok)
 
       ZfsMgmt.zfs_send(Thor::CoreExt::HashWithIndifferentAccess.new(hold: false), zfs, props, {
-        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 0 },
-        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{zfs}@snap1" => {"creation" => 1000, "userrefs" => 0},
+        "#{zfs}@snap2" => {"creation" => 2000, "userrefs" => 0}
       })
     end
 
@@ -3533,18 +3533,18 @@ RSpec.describe ZfsMgmt do
         "zfsmgmt:hold" => "true"
       }
       single_snaps = {
-        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 1 },
-        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{zfs}@snap1" => {"creation" => 1000, "userrefs" => 1},
+        "#{zfs}@snap2" => {"creation" => 2000, "userrefs" => 0}
       }
-      expect(ZfsMgmt).to receive(:zfsget).with(zfs: "backup3/fs", command_prefix: []).and_return({ "backup3/fs" => {} })
+      expect(ZfsMgmt).to receive(:zfsget).with(zfs: "backup3/fs", command_prefix: []).and_return({"backup3/fs" => {}})
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: "backup3/fs", types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
-      ).and_return({ "backup3/fs@snap1" => { "creation" => 1000, "userrefs" => 1 } })
+      ).and_return({"backup3/fs@snap1" => {"creation" => 1000, "userrefs" => 1}})
       expect(ZfsMgmt).to receive(:zfs_hold).with(tag, "#{zfs}@snap2", recursive: false, command_prefix: [])
       expect(ZfsMgmt).to receive(:system_com).and_return(status_ok)
       expect(ZfsMgmt).to receive(:zfs_holds).with("backup3/fs@snap2", recursive: false, command_prefix: []).and_return([])
       expect(ZfsMgmt).to receive(:zfs_hold).with(tag, "backup3/fs@snap2", recursive: false, command_prefix: []).and_raise("recv hold failed")
-      expect($logger).to receive(:error).with(/unable to ensure hold #{Regexp.escape(tag)} on backup3\/fs@snap2/)
+      expect(ZfsMgmt.logger).to receive(:error).with(/unable to ensure hold #{Regexp.escape(tag)} on backup3\/fs@snap2/)
       expect(ZfsMgmt).not_to receive(:zfs_release)
 
       ZfsMgmt.zfs_send({}, zfs, single_props, single_snaps)
@@ -3558,15 +3558,15 @@ RSpec.describe ZfsMgmt do
       }
       dest = "backup/dest/fs"
       synced_send_snaps = {
-        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 1 },
-        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{zfs}@snap1" => {"creation" => 1000, "userrefs" => 1},
+        "#{zfs}@snap2" => {"creation" => 2000, "userrefs" => 0}
       }
       synced_recv_snaps = {
-        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 1 },
-        "#{dest}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{dest}@snap1" => {"creation" => 1000, "userrefs" => 1},
+        "#{dest}@snap2" => {"creation" => 2000, "userrefs" => 0}
       }
 
-      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: []).and_return({ dest => {} })
+      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: []).and_return({dest => {}})
       allow(ZfsMgmt).to receive(:zfsget).with(
         zfs: dest, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
       ).and_return(synced_recv_snaps)
@@ -3587,15 +3587,15 @@ RSpec.describe ZfsMgmt do
       tag = "zfsmgmt:send:local:backup/dest/fs"
       foreign_leg = "zfsmgmt:send:hostc:offsite/dest/fs"
       synced_send_snaps = {
-        "#{zfs}@snap1" => { "creation" => 1000, "userrefs" => 1 },
-        "#{zfs}@snap2" => { "creation" => 2000, "userrefs" => 0 }
+        "#{zfs}@snap1" => {"creation" => 1000, "userrefs" => 1},
+        "#{zfs}@snap2" => {"creation" => 2000, "userrefs" => 0}
       }
       synced_recv_snaps = {
-        "#{dest}@snap1" => { "creation" => 1000, "userrefs" => 1 },
-        "#{dest}@snap2" => { "creation" => 2000, "userrefs" => 1 }
+        "#{dest}@snap1" => {"creation" => 1000, "userrefs" => 1},
+        "#{dest}@snap2" => {"creation" => 2000, "userrefs" => 1}
       }
 
-      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: []).and_return({ dest => {} })
+      allow(ZfsMgmt).to receive(:zfsget).with(zfs: dest, command_prefix: []).and_return({dest => {}})
       allow(ZfsMgmt).to receive(:zfsget).with(
         zfs: dest, types: ["snapshot"], command_prefix: [], properties: ["creation", "userrefs"]
       ).and_return(synced_recv_snaps)

@@ -41,7 +41,7 @@ RSpec.describe "zfs_mgmt.gemspec and packaging" do
     ensure
       Rake.application = nil
       old_env.each do |k, v|
-        v == :__unset__ ? ENV.delete(k) : ENV[k] = v
+        (v == :__unset__) ? ENV.delete(k) : ENV[k] = v
       end
     end
 

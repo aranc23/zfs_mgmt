@@ -1,4 +1,9 @@
 
+### Code Style (StandardRB)
+
+* All Ruby files in the repository (configured via `.standard.yml`) must pass StandardRB with zero offenses.
+* After editing any Ruby file, run `bundle exec standardrb` (or `bundle exec standardrb --fix <files>` followed by `bundle exec standardrb`) and verify zero offenses remain before committing.
+
 ### Github Issue Workflow
 
 When asked to resolve a Github issue:
@@ -15,7 +20,7 @@ git checkout -b <type>/issue-<id>-<slug>
 
 
 *(Use `fix/` for bug fixes, `feat/` for features/enhancements).*
-* Make edits locally, run required test suites and linters, and commit changes using standard git commits.
+* Make edits locally, run `bundle exec standardrb` on modified Ruby files (and the full repo) plus required test suites (`bundle exec rspec`), and commit changes using standard git commits.
 
 
 3. **Push to Remote (Local Shell via SSH/Git):**

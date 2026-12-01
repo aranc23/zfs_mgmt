@@ -63,11 +63,11 @@ RSpec.describe ZfsMgmt::Zfs do
       expect(props["recv"]["type"]).to eq("boolean")
       expect(props["source"]["type"]).to eq("string")
       expect(props["excludes"]["type"]).to eq("array")
-      expect(props["excludes"]["items"]).to eq({ "type" => "string" })
+      expect(props["excludes"]["items"]).to eq({"type" => "string"})
       expect(props["overrides"]["type"]).to eq("object")
-      expect(props["overrides"]["additionalProperties"]).to eq({ "type" => "string" })
+      expect(props["overrides"]["additionalProperties"]).to eq({"type" => "string"})
       expect(props["ssh_config"]["type"]).to eq("object")
-      expect(props["ssh_config"]["additionalProperties"]).to eq({ "type" => "string" })
+      expect(props["ssh_config"]["additionalProperties"]).to eq({"type" => "string"})
     end
 
     it "applies sensible defaults and validates correctly" do
@@ -120,16 +120,16 @@ RSpec.describe ZfsMgmt::Zfs do
       expect(described_class.new(name: "tank/data", excludes: "mountpoint")).not_to be_valid
       expect(described_class.new(name: "tank/data", excludes: [123])).not_to be_valid
 
-      arr_ovr = described_class.new(name: "tank/data", overrides: [{ "canmount" => "off" }])
+      arr_ovr = described_class.new(name: "tank/data", overrides: [{"canmount" => "off"}])
       expect(arr_ovr).not_to be_valid
       expect(arr_ovr.errors[:overrides].join).to include('[zfs."tank/data".overrides]')
 
-      expect(described_class.new(name: "tank/data", overrides: { "canmount" => 123 })).not_to be_valid
+      expect(described_class.new(name: "tank/data", overrides: {"canmount" => 123})).not_to be_valid
 
       valid_zfs = described_class.new(
         name: "tank/data",
         excludes: %w[mountpoint sharenfs],
-        overrides: { "canmount" => "**", "readonly" => "on" }
+        overrides: {"canmount" => "**", "readonly" => "on"}
       )
       expect(valid_zfs).to be_valid
       expect(valid_zfs.override_options).to eq(["readonly=on"])
@@ -150,16 +150,16 @@ RSpec.describe ZfsMgmt::Zfs do
     end
 
     it "validates ssh_config types without validating ssh option names or values" do
-      arr_ssh = described_class.new(name: "tank/data", ssh_config: [{ "BatchMode" => "no" }])
+      arr_ssh = described_class.new(name: "tank/data", ssh_config: [{"BatchMode" => "no"}])
       expect(arr_ssh).not_to be_valid
       expect(arr_ssh.errors[:ssh_config].join).to include('[zfs."tank/data".ssh_config]')
 
       expect(described_class.new(name: "tank/data", ssh_config: "BatchMode=no")).not_to be_valid
-      expect(described_class.new(name: "tank/data", ssh_config: { "ConnectTimeout" => 30 })).not_to be_valid
+      expect(described_class.new(name: "tank/data", ssh_config: {"ConnectTimeout" => 30})).not_to be_valid
 
       valid_ssh = described_class.new(
         name: "tank/data",
-        ssh_config: { "BatchMode" => "no", "ArbitraryOption" => "anything" }
+        ssh_config: {"BatchMode" => "no", "ArbitraryOption" => "anything"}
       )
       expect(valid_ssh).to be_valid
     end
@@ -362,7 +362,7 @@ RSpec.describe ZfsMgmt::Zfs do
       end
 
       it "warns when deprecated remote is set and only prepends it if destination lacks a host" do
-        expect($logger).to receive(:warn).with(/remote option is deprecated \(tank\/sub\/fs\)/)
+        expect(ZfsMgmt.logger).to receive(:warn).with(/remote option is deprecated \(tank\/sub\/fs\)/)
         no_host = described_class.from_zfs_props("tank/sub/fs", {
           "zfsmgmt:remote" => "root@drhost",
           "zfsmgmt:destination" => "backup/pool",
@@ -372,7 +372,7 @@ RSpec.describe ZfsMgmt::Zfs do
         expect(no_host.base_destination).to eq("root@drhost:backup/pool")
         expect(no_host.destination_explicit_remote).to be_nil
 
-        expect($logger).to receive(:warn).with(/remote option is deprecated \(tank\/sub\/fs\)/)
+        expect(ZfsMgmt.logger).to receive(:warn).with(/remote option is deprecated \(tank\/sub\/fs\)/)
         with_host = described_class.from_zfs_props("tank/sub/fs", {
           "zfsmgmt:remote" => "root@oldhost",
           "zfsmgmt:destination" => "zfs_recv@newhost:backup/pool",
@@ -392,8 +392,8 @@ RSpec.describe ZfsMgmt::Zfs do
         expect(local_multi.destinations).to eq(["backup/pool/fs", "zfs_recv@drhost:offsite/pool/fs"])
         expect(local_multi.base_destination).to eq(["backup/pool", "zfs_recv@drhost:offsite/pool"])
         expect(local_multi.destination_entries).to eq([
-          { resolved: "backup/pool/fs", base: "backup/pool", explicit_remote: nil },
-          { resolved: "zfs_recv@drhost:offsite/pool/fs", base: "zfs_recv@drhost:offsite/pool", explicit_remote: "zfs_recv@drhost" }
+          {resolved: "backup/pool/fs", base: "backup/pool", explicit_remote: nil},
+          {resolved: "zfs_recv@drhost:offsite/pool/fs", base: "zfs_recv@drhost:offsite/pool", explicit_remote: "zfs_recv@drhost"}
         ])
 
         inherited_multi = described_class.from_zfs_props("tank/sub/fs", {
@@ -410,11 +410,11 @@ RSpec.describe ZfsMgmt::Zfs do
         expect(direct).to be_valid
         expect(direct.destinations).to eq(["backup/data", "drhost:offsite/data"])
         expect(direct.destination_entries).to eq([
-          { resolved: "backup/data", base: "backup/data", explicit_remote: nil },
-          { resolved: "drhost:offsite/data", base: "drhost:offsite/data", explicit_remote: "drhost" }
+          {resolved: "backup/data", base: "backup/data", explicit_remote: nil},
+          {resolved: "drhost:offsite/data", base: "drhost:offsite/data", explicit_remote: "drhost"}
         ])
 
-        expect($logger).to receive(:warn).with(/remote option is deprecated \(tank\/sub\/fs\)/)
+        expect(ZfsMgmt.logger).to receive(:warn).with(/remote option is deprecated \(tank\/sub\/fs\)/)
         multi_with_remote = described_class.from_zfs_props("tank/sub/fs", {
           "zfsmgmt:remote" => "root@fallback",
           "zfsmgmt:destination" => ["backup/pool", "explicit@host:offsite/pool"],
@@ -425,8 +425,8 @@ RSpec.describe ZfsMgmt::Zfs do
           "explicit@host:offsite/pool/fs"
         ])
         expect(multi_with_remote.destination_entries).to eq([
-          { resolved: "root@fallback:backup/pool/fs", base: "root@fallback:backup/pool", explicit_remote: nil },
-          { resolved: "explicit@host:offsite/pool/fs", base: "explicit@host:offsite/pool", explicit_remote: "explicit@host" }
+          {resolved: "root@fallback:backup/pool/fs", base: "root@fallback:backup/pool", explicit_remote: nil},
+          {resolved: "explicit@host:offsite/pool/fs", base: "explicit@host:offsite/pool", explicit_remote: "explicit@host"}
         ])
       end
     end
@@ -539,11 +539,11 @@ RSpec.describe ZfsMgmt::Zfs do
     end
 
     it "maps type and volume? from ZFS properties" do
-      vol = described_class.from_zfs_props("tank/zvol", { "type" => "volume" })
+      vol = described_class.from_zfs_props("tank/zvol", {"type" => "volume"})
       expect(vol.type).to eq("volume")
       expect(vol.volume?).to eq(true)
 
-      fs = described_class.from_zfs_props("tank/fs", { "type" => "filesystem" })
+      fs = described_class.from_zfs_props("tank/fs", {"type" => "filesystem"})
       expect(fs.type).to eq("filesystem")
       expect(fs.volume?).to eq(false)
     end
@@ -601,8 +601,8 @@ RSpec.describe ZfsMgmt::Zfs do
     end
 
     it "warns when an unknown zfsmgmt:* property is set" do
-      expect($logger).to receive(:warn).with("unknown zfsmgmt property 'zfsmgmt:snaphsot' on tank/app")
-      expect($logger).to receive(:warn).with("unknown zfsmgmt property 'zfsmgmt:bogus' on tank/app")
+      expect(ZfsMgmt.logger).to receive(:warn).with("unknown zfsmgmt property 'zfsmgmt:snaphsot' on tank/app")
+      expect(ZfsMgmt.logger).to receive(:warn).with("unknown zfsmgmt property 'zfsmgmt:bogus' on tank/app")
 
       described_class.from_zfs_props("tank/app", {
         "type" => "filesystem",
@@ -616,8 +616,8 @@ RSpec.describe ZfsMgmt::Zfs do
     end
 
     it "does not warn for any valid zfsmgmt:* properties or @source metadata" do
-      expect($logger).not_to receive(:warn).with(/unknown zfsmgmt property/)
-      allow($logger).to receive(:warn).with(/remote option is deprecated/)
+      expect(ZfsMgmt.logger).not_to receive(:warn).with(/unknown zfsmgmt property/)
+      allow(ZfsMgmt.logger).to receive(:warn).with(/remote option is deprecated/)
 
       props = described_class::VALID_ZFS_PROPS.each_with_object({}) do |prop, h|
         h[prop] = "true"
@@ -652,7 +652,7 @@ RSpec.describe ZfsMgmt::Zfs do
       end
 
       it "supports bare ** knockout in zfsmgmt:overrides and warns on malformed entries" do
-        expect($logger).to receive(:warn).with("ignoring malformed override 'bogus' on tank/app")
+        expect(ZfsMgmt.logger).to receive(:warn).with("ignoring malformed override 'bogus' on tank/app")
         zfs = described_class.from_zfs_props("tank/app", {
           "zfsmgmt:overrides" => "**,bogus,compression=zstd"
         })
@@ -663,7 +663,7 @@ RSpec.describe ZfsMgmt::Zfs do
       end
 
       it "parses comma-separated zfsmgmt:ssh_config including ** knockouts and warns on malformed entries" do
-        expect($logger).to receive(:warn).with("ignoring malformed ssh_config 'bogus' on tank/app")
+        expect(ZfsMgmt.logger).to receive(:warn).with("ignoring malformed ssh_config 'bogus' on tank/app")
         zfs = described_class.from_zfs_props("tank/app", {
           "zfsmgmt:ssh_config" => " BatchMode=no , Compression=yes , bogus , ServerAliveInterval=** , **IPQoS "
         })
@@ -682,7 +682,7 @@ RSpec.describe ZfsMgmt::Zfs do
       zfs = described_class.new(name: "tank/data")
       expect(zfs.snapshots_loaded?).to eq(false)
 
-      snaps = { "tank/data@s1" => { "creation" => 1000, "userrefs" => 0 } }
+      snaps = {"tank/data@s1" => {"creation" => 1000, "userrefs" => 0}}
       expect(ZfsMgmt).to receive(:zfsget).once.with(
         properties: %w[name creation userrefs used written referenced],
         types: ["snapshot"],
@@ -696,10 +696,10 @@ RSpec.describe ZfsMgmt::Zfs do
     end
 
     it "re-fetches snapshots when #reload_snapshots! is called" do
-      zfs = described_class.new(name: "tank/data", snapshots: { "tank/data@old" => { "creation" => 100 } })
+      zfs = described_class.new(name: "tank/data", snapshots: {"tank/data@old" => {"creation" => 100}})
       expect(zfs.snapshots_loaded?).to eq(true)
 
-      fresh = { "tank/data@new" => { "creation" => 200 } }
+      fresh = {"tank/data@new" => {"creation" => 200}}
       expect(ZfsMgmt).to receive(:zfsget).once.with(
         properties: %w[name creation userrefs used written referenced],
         types: ["snapshot"],

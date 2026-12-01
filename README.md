@@ -145,9 +145,16 @@ database (defaults to `zfsmgr state show`):
 ## Development
 
 After checking out the repo, run `bin/setup` to install
-dependencies. Then, run `rake spec` to run the tests. You can also run
+dependencies. Then, run `bundle exec rspec` (or `bundle exec rake spec`) to run the tests. You can also run
 `bin/console` for an interactive prompt that will allow you to
 experiment.
+
+Ruby code style and linting are enforced with [StandardRB](https://github.com/standardrb/standard) across all Ruby files (configured in `.standard.yml`):
+
+```bash
+bundle exec standardrb        # or: bundle exec rake standard
+bundle exec standardrb --fix  # or: bundle exec rake standard:fix
+```
 
 To install this gem onto your local machine, run `bundle exec rake
 install`. To release a new version, update the version number in
