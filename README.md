@@ -48,6 +48,7 @@ without the --noop option to actually remove snapshots.
       zfsmgr schema                       # print the config JSON schema (or its installed file path with --path)
       zfsmgr send SUBCOMMAND ...ARGS      # send zfs
       zfsmgr snapshot SUBCOMMAND ...ARGS  # manage snapshots
+      zfsmgr state [SUBCOMMAND ...ARGS]   # manage zfs send/recv state database
       zfsmgr version                      # print zfs_mgmt version
       zfsmgr zfsget [ZFS]                 # execute zfs get for the given properties and types and parse the output into a nested hash
 
@@ -67,6 +68,17 @@ requiring only 3 restic snapshots to recreate the filesystem. See the
 properties section for restic related zfs properties.
 
     $ zfsmgr restic backup full
+
+### state
+
+**zfsmgr state** inspects and manages the shared `zfs send`/`zfs recv` state
+database (defaults to `zfsmgr state show`):
+
+- `zfsmgr state` / `zfsmgr state show`: print a table of recorded transfers (`operation`, `source`, `destination`, `timestamp`, `exit`).
+- `zfsmgr state --check`: print Checkmk local check lines (`zfs_send` / `zfs_recv`) for monitoring.
+- `zfsmgr state --filter <regexp>`: filter entries matching `<regexp>`.
+- `zfsmgr state delete SOURCE [DESTINATION]`: delete a specific `(SOURCE, DESTINATION)` entry or all entries for `SOURCE`.
+- `zfsmgr state wipe`: remove all entries from the state database.
 
 
 ## Example output
@@ -355,7 +367,7 @@ Multiple destinations can be configured as a comma-separated list in the
 `host1:backup/tank,backup2/tank`) or as a TOML array in `[zfs."<dataset>"]`
 (`destination = ["host1:backup/tank", "backup2/tank"]`). Each destination
 is sent independently and tracked separately by `(source, destination)` in
-the send state database.
+the send/recv state database.
 
 Path resolution rules:
 - When the property's ZFS source is `local`, the destination path
@@ -371,7 +383,7 @@ Enable `zfs recv` (pulling snapshots from `zfsmgmt:source`) for this dataset via
 - `true` or `on`: enables `zfs recv` when the property's ZFS source is `local` or `inherited`, and disables it when the source is `received` or when `zfsmgmt:send_replicate` is inherited from an ancestor. When neither `recv = "local"` nor `-R` (`send_replicate`) is active, `zfsmgr recv all` runs `zfs list -H -o name,type -t filesystem,volume -r <source>` on the source side to discover and receive descendant filesystems and volumes automatically—even before they exist locally—while honoring per-dataset `recv = false` opt-outs and overrides from local ZFS properties or TOML config.
 - `local`: enables `zfs recv` only when the property's ZFS source is `local` (not inherited or received), and receives only that dataset without enumerating source descendants.
 
-`zfsmgr recv all` runs `zfs send` on the source side (over SSH using `ssh_config` when `zfsmgmt:source` specifies `[user@]host:`) and `zfs recv` on the local dataset. Transfer results are recorded in the shared send/recv state database keyed by `(source, destination)` with `operation = "recv"`, visible in `zfsmgr recv state` / `zfsmgr send state` (`zfsmgr recv state --check` emits `zfs_recv` status lines).
+`zfsmgr recv all` runs `zfs send` on the source side (over SSH using `ssh_config` when `zfsmgmt:source` specifies `[user@]host:`) and `zfs recv` on the local dataset. Transfer results are recorded in the shared send/recv state database keyed by `(source, destination)` with `operation = "recv"`, visible in `zfsmgr state` (`zfsmgr state --check` emits `zfs_recv` status lines).
 
 ### zfsmgmt:source
 Base source ZFS dataset path for `zfsmgr recv all` (required when `zfsmgmt:recv` is enabled; configured via ZFS user property or TOML config, not a CLI option). Supports local and remote forms:

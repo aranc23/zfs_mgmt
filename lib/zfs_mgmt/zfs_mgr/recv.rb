@@ -16,7 +16,4 @@ class ZfsMgmt::ZfsMgr::Recv < Thor
     ZfsMgmt.zfs_recv_all(options)
     ZfsMgmt.unlock(lock)
   end
-
-  desc "state [SUBCOMMAND ...ARGS]", "manage zfs send/recv state database"
-  subcommand "state", ZfsMgmt::ZfsMgr::Send::State
 end

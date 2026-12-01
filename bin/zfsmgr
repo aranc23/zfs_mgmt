@@ -47,6 +47,8 @@ class ZfsMgr < Thor
   subcommand "send", ZfsMgmt::ZfsMgr::Send
   desc "recv SUBCOMMAND ...ARGS", "receive zfs"
   subcommand "recv", ZfsMgmt::ZfsMgr::Recv
+  desc "state [SUBCOMMAND ...ARGS]", "manage zfs send/recv state database"
+  subcommand "state", ZfsMgmt::ZfsMgr::State
   desc "config SUBCOMMAND ...ARGS", "manage and validate zfsmgr configuration"
   subcommand "config", ZfsMgmt::ZfsMgr::Config
 
