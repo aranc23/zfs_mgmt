@@ -477,28 +477,28 @@ RSpec.describe ZfsMgmt::Zfs do
 
       it "resolves local, inherited, received, and [user@]host:path source values" do
         local_src = described_class.from_zfs_props("backup/sub/fs", {
-          "zfsmgmt:source" => "tank/pool",
+          "zfsmgmt:source" => "tank/pool/fs",
           "zfsmgmt:source@source" => "local"
         })
         expect(local_src.source).to eq("tank/pool/fs")
         expect(local_src.source_remote).to be_nil
         expect(local_src.source_path).to eq("tank/pool/fs")
-        expect(local_src.base_source).to eq("tank/pool")
-        expect(local_src.resolved_source("other/pool")).to eq("other/pool/fs")
+        expect(local_src.base_source).to eq("tank/pool/fs")
+        expect(local_src.resolved_source("other/pool/fs")).to eq("other/pool/fs")
 
         inherited_src = described_class.from_zfs_props("backup/sub/fs", {
           "zfsmgmt:source" => "zfs_send@prodhost:tank",
           "zfsmgmt:source@source" => "inherited from backup"
         })
-        expect(inherited_src.source).to eq("zfs_send@prodhost:tank/backup/sub/fs")
+        expect(inherited_src.source).to eq("zfs_send@prodhost:tank/sub/fs")
         expect(inherited_src.source_remote).to eq("zfs_send@prodhost")
-        expect(inherited_src.source_path).to eq("tank/backup/sub/fs")
+        expect(inherited_src.source_path).to eq("tank/sub/fs")
         expect(inherited_src.source_explicit_remote).to eq("zfs_send@prodhost")
         expect(inherited_src.base_source).to eq("zfs_send@prodhost:tank")
-        expect(inherited_src.resolved_source("otherhost:other/src")).to eq("otherhost:other/src/backup/sub/fs")
+        expect(inherited_src.resolved_source("otherhost:other/src")).to eq("otherhost:other/src/sub/fs")
 
         host_only = described_class.from_zfs_props("backup/fs", {
-          "zfsmgmt:source" => "prodhost:tank",
+          "zfsmgmt:source" => "prodhost:tank/fs",
           "zfsmgmt:source@source" => "local"
         })
         expect(host_only.source).to eq("prodhost:tank/fs")
@@ -511,6 +511,62 @@ RSpec.describe ZfsMgmt::Zfs do
         })
         expect(received_src.source).to be_nil
         expect(received_src.base_source).to be_nil
+      end
+
+      it "supports top-level remote and local pools, renamed local targets, and warns on missing dataset path" do
+        remote_pool = described_class.from_zfs_props("backup/data", {
+          "zfsmgmt:source" => "spin@beast.crashland:data",
+          "zfsmgmt:source@source" => "local"
+        })
+        expect(remote_pool.source).to eq("spin@beast.crashland:data")
+        expect(remote_pool.source_remote).to eq("spin@beast.crashland")
+        expect(remote_pool.source_path).to eq("data")
+
+        remote_child = described_class.from_zfs_props("backup/data/sub", {
+          "zfsmgmt:source" => "spin@beast.crashland:data",
+          "zfsmgmt:source@source" => "inherited from backup/data"
+        })
+        expect(remote_child.source).to eq("spin@beast.crashland:data/sub")
+
+        local_pool = described_class.from_zfs_props("backup/data", {
+          "zfsmgmt:source" => "data",
+          "zfsmgmt:source@source" => "local"
+        })
+        expect(local_pool.source).to eq("data")
+
+        local_child = described_class.from_zfs_props("backup/data/sub", {
+          "zfsmgmt:source" => "data",
+          "zfsmgmt:source@source" => "inherited from backup/data"
+        })
+        expect(local_child.source).to eq("data/sub")
+
+        renamed = described_class.from_zfs_props("backup/beast", {
+          "zfsmgmt:source" => "spin@beast.crashland:data",
+          "zfsmgmt:source@source" => "local"
+        })
+        expect(renamed.source).to eq("spin@beast.crashland:data")
+
+        renamed_child = described_class.from_zfs_props("backup/beast/sub", {
+          "zfsmgmt:source" => "spin@beast.crashland:data",
+          "zfsmgmt:source@source" => "inherited from backup/beast"
+        })
+        expect(renamed_child.source).to eq("spin@beast.crashland:data/sub")
+
+        expect(ZfsMgmt.logger).to receive(:warn).with("ignoring source 'spin@beast.crashland:' on backup/data: missing dataset path")
+        bad_src = described_class.from_zfs_props("backup/data", {
+          "zfsmgmt:source" => "spin@beast.crashland:",
+          "zfsmgmt:source@source" => "local"
+        })
+        expect(bad_src.source).to be_nil
+        expect(bad_src.base_source).to be_nil
+
+        expect(ZfsMgmt.logger).to receive(:warn).with("ignoring destination 'spin@beast.crashland:' on tank/data: missing dataset path")
+        bad_dest = described_class.from_zfs_props("tank/data", {
+          "zfsmgmt:destination" => "spin@beast.crashland:",
+          "zfsmgmt:destination@source" => "local"
+        })
+        expect(bad_dest.destination).to be_nil
+        expect(bad_dest.base_destination).to be_nil
       end
 
       it "builds inherited_zfs_props rewriting local sources to inherited from dataset" do

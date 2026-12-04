@@ -302,7 +302,7 @@ RSpec.describe ZfsMgmt::Config do
       Dir.mktmpdir do |dir|
         File.write(File.join(dir, "10-recv.toml"), <<~TOML)
           [zfs."backup/prod"]
-          source = "zfs_send@prod.example.com:tank"
+          source = "zfs_send@prod.example.com:tank/prod"
 
           [zfs."backup/prod/data"]
           recv = true
@@ -316,6 +316,8 @@ RSpec.describe ZfsMgmt::Config do
 
         cfg = described_class.load_dir(dir)
         expect(cfg).to be_valid
+
+        expect(cfg.zfs["backup/prod"].source).to eq("zfs_send@prod.example.com:tank/prod")
 
         data = cfg.zfs["backup/prod/data"]
         expect(data.recv_enabled).to eq(true)
@@ -1159,6 +1161,9 @@ RSpec.describe ZfsMgmt::Config do
 
         expect(output).to include("tank/data")
         expect(output).to include("backup/pull")
+        pull_entry = ZfsMgmt.derived_config_for("backup/pull", {})
+        pull_source_row = pull_entry[:properties].find { |r| r[:property] == "source" }
+        expect(pull_source_row[:value]).to eq("prod:tank/pull")
         expect(output).to include("| property")
         expect(output).to include("| manage")
         expect(output).to include("| true")

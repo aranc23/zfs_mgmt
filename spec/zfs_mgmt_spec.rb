@@ -1156,7 +1156,7 @@ RSpec.describe ZfsMgmt do
 
       recv_list = ZfsMgmt.zfs_managed_list(property_match: {recv_enabled: true}, include_config_only: true)
       expect(recv_list.map(&:name)).to eq(["backup/existing", "backup/newds"])
-      expect(recv_list.last.source).to eq("srchost:tank/newds/newds")
+      expect(recv_list.last.source).to eq("srchost:tank/newds")
       expect(recv_list.last.recv_enabled).to eq(true)
     end
 
@@ -2233,6 +2233,8 @@ RSpec.describe ZfsMgmt do
       expect(ZfsMgmt.parse_destination("zpool/zfs/zfs2/etc")).to eq([nil, "zpool/zfs/zfs2/etc"])
       expect(ZfsMgmt.parse_destination("hostname:zpool/zfs/zfs2/etc")).to eq(["hostname", "zpool/zfs/zfs2/etc"])
       expect(ZfsMgmt.parse_destination("user@hostname:zpool/zfs/zfs2/etc")).to eq(["user@hostname", "zpool/zfs/zfs2/etc"])
+      expect(ZfsMgmt.parse_destination("hostname:")).to eq(["hostname", ""])
+      expect(ZfsMgmt.parse_destination("user@hostname:")).to eq(["user@hostname", ""])
     end
 
     it "parses comma-separated strings and arrays into deduplicated destination lists" do
@@ -2310,7 +2312,7 @@ RSpec.describe ZfsMgmt do
         "zfsmgmt:send_compressed" => "true",
         "zfsmgmt:recv_unmount" => "true"
       }
-      src_path = "tank/backup/sub/fs"
+      src_path = "tank/sub/fs"
       expected_ssh = ["ssh", "-o", "BatchMode=yes", "zfs_send@srchost"]
       snaps = {
         "#{src_path}@snap1" => {"creation" => 1000, "userrefs" => 0},
@@ -2366,7 +2368,7 @@ RSpec.describe ZfsMgmt do
 
     it "receives from a local source without ssh wrapping" do
       props = {
-        "zfsmgmt:source" => "tank/sub",
+        "zfsmgmt:source" => "tank/sub/fs",
         "zfsmgmt:source@source" => "local"
       }
       src_path = "tank/sub/fs"
@@ -2400,7 +2402,7 @@ RSpec.describe ZfsMgmt do
 
     it "resumes an interrupted local receive when receive_resume_token is present" do
       props = {
-        "zfsmgmt:source" => "srchost:tank/sub",
+        "zfsmgmt:source" => "srchost:tank/sub/fs",
         "zfsmgmt:source@source" => "local"
       }
       src_path = "tank/sub/fs"
@@ -2443,7 +2445,7 @@ RSpec.describe ZfsMgmt do
         "ssh_config" => {"Compression" => "yes"},
         "zfs" => {
           "backup/sub/fs" => {
-            "source" => "srchost:tank/sub",
+            "source" => "srchost:tank/sub/fs",
             "mbuffer_size" => "512M"
           }
         }
@@ -2497,7 +2499,7 @@ RSpec.describe ZfsMgmt do
 
     it "supports discard_first, noop, and already-synced skip in .zfs_recv" do
       props = {
-        "zfsmgmt:source" => "tank/sub",
+        "zfsmgmt:source" => "tank/sub/fs",
         "zfsmgmt:source@source" => "local",
         "zfsmgmt:recv_discard_first" => "true"
       }
@@ -2535,7 +2537,7 @@ RSpec.describe ZfsMgmt do
     end
 
     it "logs errors and aborts cleanly when source snapshots or local dataset checks fail" do
-      props = {"zfsmgmt:source" => "srchost:tank/sub", "zfsmgmt:source@source" => "local"}
+      props = {"zfsmgmt:source" => "srchost:tank/sub/fs", "zfsmgmt:source@source" => "local"}
 
       expect(ZfsMgmt).to receive(:zfsget).with(
         zfs: "tank/sub/fs",
@@ -2582,12 +2584,12 @@ RSpec.describe ZfsMgmt do
         "backup/valid" => {
           "type" => "filesystem",
           "zfsmgmt:recv" => "true", "zfsmgmt:recv@source" => "local",
-          "zfsmgmt:source" => "srchost:tank/p", "zfsmgmt:source@source" => "local"
+          "zfsmgmt:source" => "srchost:tank/p/valid", "zfsmgmt:source@source" => "local"
         },
         "backup/valid/existing" => {
           "type" => "filesystem",
           "zfsmgmt:recv" => "true", "zfsmgmt:recv@source" => "inherited from backup/valid",
-          "zfsmgmt:source" => "srchost:tank/p", "zfsmgmt:source@source" => "inherited from backup/valid"
+          "zfsmgmt:source" => "srchost:tank/p/valid", "zfsmgmt:source@source" => "inherited from backup/valid"
         }
       }
 
@@ -2626,7 +2628,7 @@ RSpec.describe ZfsMgmt do
         "zfs" => {
           "backup/prod" => {
             "recv" => true,
-            "source" => "srchost:tank"
+            "source" => "srchost:tank/prod"
           },
           "backup/prod/excluded_cfg" => {
             "recv" => false
@@ -2637,11 +2639,11 @@ RSpec.describe ZfsMgmt do
       local_datasets = {
         "backup/zfsroot" => {
           "zfsmgmt:recv" => "true", "zfsmgmt:recv@source" => "local",
-          "zfsmgmt:source" => "srchost:ztank", "zfsmgmt:source@source" => "local"
+          "zfsmgmt:source" => "srchost:ztank/zfsroot", "zfsmgmt:source@source" => "local"
         },
         "backup/zfsroot/excluded_zfs" => {
           "zfsmgmt:recv" => "false", "zfsmgmt:recv@source" => "local",
-          "zfsmgmt:source" => "srchost:ztank", "zfsmgmt:source@source" => "inherited from backup/zfsroot"
+          "zfsmgmt:source" => "srchost:ztank/zfsroot", "zfsmgmt:source@source" => "inherited from backup/zfsroot"
         }
       }
       expect(ZfsMgmt).to receive(:zfsget).with(properties: ["all"]).and_return(local_datasets)
@@ -2712,23 +2714,23 @@ RSpec.describe ZfsMgmt do
       expect(ZfsMgmt).to receive(:zfsget).with(properties: ["all"]).and_return(local_datasets)
 
       expect(ZfsMgmt).to receive(:zfs_list_datasets).with(
-        zfs: "tank/err/err", types: ["filesystem", "volume"], recursive: true,
+        zfs: "tank/err", types: ["filesystem", "volume"], recursive: true,
         command_prefix: ["ssh", "-o", "BatchMode=yes", "downhost"]
       ).and_raise(ZfsMgmt::ZfsGetError.new("ssh failed"))
-      expect(ZfsMgmt.logger).to receive(:error).with("unable to list source datasets for tank/err/err")
+      expect(ZfsMgmt.logger).to receive(:error).with("unable to list source datasets for tank/err")
 
       expect(ZfsMgmt).to receive(:zfs_list_datasets).with(
-        zfs: "tank/parent/override", types: ["filesystem", "volume"], recursive: true, command_prefix: []
+        zfs: "tank/parent", types: ["filesystem", "volume"], recursive: true, command_prefix: []
       ).and_return({
-        "tank/parent/override" => "filesystem",
-        "tank/parent/override/sub" => "filesystem"
+        "tank/parent" => "filesystem",
+        "tank/parent/sub" => "filesystem"
       })
 
       expect(ZfsMgmt).to receive(:zfs_list_datasets).with(
-        zfs: "otherhost:other/sub".split(":", 2).last, types: ["filesystem", "volume"], recursive: true,
+        zfs: "other", types: ["filesystem", "volume"], recursive: true,
         command_prefix: ["ssh", "-o", "BatchMode=yes", "otherhost"]
       ).and_return({
-        "other/sub" => "filesystem"
+        "other" => "filesystem"
       })
 
       received = []
@@ -2738,10 +2740,52 @@ RSpec.describe ZfsMgmt do
 
       ZfsMgmt.zfs_recv_all({filter: ".+"})
       expect(received).to eq([
-        ["backup/local_only", "tank/local_only/local_only"],
-        ["backup/override", "tank/parent/override"],
-        ["backup/rep", "tank/rep/rep"],
-        ["backup/override/sub", "otherhost:other/sub"]
+        ["backup/local_only", "tank/local_only"],
+        ["backup/override", "tank/parent"],
+        ["backup/rep", "tank/rep"],
+        ["backup/override/sub", "otherhost:other"]
+      ])
+    end
+
+    it "receives a remote top-level pool and its descendants and skips sources missing a dataset path" do
+      ZfsMgmt.config = ZfsMgmt::Config.from_hash(
+        "zfs" => {
+          "backup/data" => {
+            "recv" => true,
+            "source" => "spin@beast.crashland:data"
+          },
+          "backup/bad" => {
+            "recv" => true,
+            "source" => "spin@beast.crashland:"
+          }
+        }
+      )
+
+      expect(ZfsMgmt).to receive(:zfsget).with(properties: ["all"]).and_return({
+        "backup/data" => {"type" => "filesystem"}
+      })
+      expect(ZfsMgmt.logger).to receive(:warn).with("ignoring source 'spin@beast.crashland:' on backup/bad: missing dataset path").at_least(:once)
+      expect(ZfsMgmt.logger).to receive(:error).with("backup/bad: you must specify a source zfs path via the user property zfsmgmt:source, skipping")
+
+      expect(ZfsMgmt).to receive(:zfs_list_datasets).once.with(
+        zfs: "data",
+        types: ["filesystem", "volume"],
+        recursive: true,
+        command_prefix: ["ssh", "-o", "BatchMode=yes", "spin@beast.crashland"]
+      ).and_return({
+        "data" => "filesystem",
+        "data/child" => "filesystem"
+      })
+
+      received = []
+      expect(ZfsMgmt).to receive(:zfs_recv).twice do |_opts, zfs_obj|
+        received << [zfs_obj.name, zfs_obj.source]
+      end
+
+      ZfsMgmt.zfs_recv_all({filter: ".+"})
+      expect(received).to eq([
+        ["backup/data", "spin@beast.crashland:data"],
+        ["backup/data/child", "spin@beast.crashland:data/child"]
       ])
     end
   end
@@ -3358,7 +3402,7 @@ RSpec.describe ZfsMgmt do
 
     it "uses -r on holds when replicating and isolates relay recv holds from downstream send holds" do
       props = {
-        "zfsmgmt:source" => "srchost:tank/sub",
+        "zfsmgmt:source" => "srchost:tank/sub/fs",
         "zfsmgmt:source@source" => "local",
         "zfsmgmt:send_replicate" => "true",
         "zfsmgmt:send_replicate@source" => "local",
@@ -3462,7 +3506,7 @@ RSpec.describe ZfsMgmt do
 
     it "logs an error and skips zfs_recv when CLI --hold conflicts with property send_holds" do
       recv_props = {
-        "zfsmgmt:source" => "tank/sub",
+        "zfsmgmt:source" => "tank/sub/fs",
         "zfsmgmt:source@source" => "local",
         "zfsmgmt:send_holds" => "true"
       }
