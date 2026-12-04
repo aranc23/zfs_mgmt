@@ -19,7 +19,7 @@ require "digest"
 
 module ZfsMgmt
   KNOCKOUT_PREFIX = "**".freeze
-  DESTINATION_REMOTE_RE = /\A((?:[^@:\/\s]+@)?[^:\/\s]+):(.+)\z/
+  DESTINATION_REMOTE_RE = /\A((?:[^@:\/\s]+@)?[^:\/\s]+):(.*)\z/
 
   DATE_PATTERNS = {
     "hourly" => "%F Hour %H",

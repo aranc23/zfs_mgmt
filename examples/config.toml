@@ -129,7 +129,7 @@ restic_repository = "/srv/restic/zfs"
 
 # Receiving parent dataset: source inherits to children for `zfsmgr recv all`
 [zfs."backup/prod"]
-source = "zfs_send@prod.example.com:tank"
+source = "zfs_send@prod.example.com:tank/prod"
 
 [zfs."backup/prod/data"]
 recv = true                     # true, false, or "local" (only recv this dataset)

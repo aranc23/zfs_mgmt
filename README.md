@@ -224,7 +224,7 @@ Dataset options configured in TOML inherit to child datasets (e.g. `tank` -> `ta
 
 `destination` in `[zfs."pool/dataset"]` accepts either a single string or an array of strings (for example `destination = ["backup/tank", "zfs_recv@offsite.example.com:offsite/tank"]`) to send a dataset to multiple destinations.
 
-`source` in `[zfs."pool/dataset"]` accepts a single string (for example `source = "zfs_send@prod.example.com:tank"`) paired with `recv = true` (or `recv = "local"`) to pull snapshots into the local dataset via `zfsmgr recv all` (including datasets defined only in TOML config that have not yet been created locally).
+`source` in `[zfs."pool/dataset"]` accepts a single string specifying the exact source dataset (for example `source = "zfs_send@prod.example.com:tank/data"` or a top-level pool `source = "zfs_send@prod.example.com:data"`) paired with `recv = true` (or `recv = "local"`) to pull snapshots into the local dataset via `zfsmgr recv all` (including datasets defined only in TOML config that have not yet been created locally).
 
 Unlike scalar options (where a higher-precedence source replaces lower ones), `excludes`, `overrides`, and `ssh_config` are **merged** from lowest precedence (`zfsmgmt:excludes` / `zfsmgmt:overrides` / `zfsmgmt:ssh_config`, with `ssh_config` prefilled with `BatchMode = "yes"`) up through top-level config, per-dataset config (ancestor to child), and CLI `--exclude` / `--option` flags (for `excludes`/`overrides`). To unset a value set at a lower precedence level, use the `**` knockout prefix:
 - In `overrides` / `ssh_config`: set `prop = "**"` in TOML (or `prop=**` / `**prop` in `zfsmgmt:*` or CLI `--option`) to remove `prop` from lower levels, or `"**"` alone to clear all lower-level options.
@@ -406,14 +406,14 @@ Enable `zfs recv` (pulling snapshots from `zfsmgmt:source`) for this dataset via
 `zfsmgr recv all` runs `zfs send` on the source side (over SSH using `ssh_config` when `zfsmgmt:source` specifies `[user@]host:`) and `zfs recv` on the local dataset. Transfer results are recorded in the shared send/recv state database keyed by `(source, destination)` with `operation = "recv"`, visible in `zfsmgr state` (`zfsmgr state --check` emits `zfs_recv` status lines).
 
 ### zfsmgmt:source
-Base source ZFS dataset path for `zfsmgr recv all` (required when `zfsmgmt:recv` is enabled; configured via ZFS user property or TOML config, not a CLI option). Supports local and remote forms:
-- `zpool/zfs/zfs2` (local)
-- `hostname:zpool/zfs/zfs2` (remote via SSH)
-- `user@hostname:zpool/zfs/zfs2` (remote via SSH with user)
+Exact source ZFS dataset path for `zfsmgr recv all` (required when `zfsmgmt:recv` is enabled; configured via ZFS user property or TOML config, not a CLI option). Supports local and remote forms (including top-level pools and differently named local targets):
+- `data` or `zpool/zfs/zfs2` (local)
+- `hostname:data` or `hostname:zpool/zfs/zfs2` (remote via SSH)
+- `user@hostname:data` or `user@hostname:zpool/zfs/zfs2` (remote via SSH with user)
 
-Path resolution rules (analogous to `zfsmgmt:destination`):
-- When the property's ZFS source is `local`, the source path resolves to `<source>/<dataset basename>`.
-- When the property's ZFS source is `inherited from <ancestor>`, the source path resolves to `<source>/<ancestor basename>/<relative path>`.
+Path resolution rules:
+- When the property's ZFS source is `local`, the source path resolves directly to `<source>` (no local dataset basename is appended).
+- When the property's ZFS source is `inherited from <ancestor>`, the source path resolves to `<source>/<relative path below ancestor>`.
 - When the property's ZFS source is `received` (or unrecognized), no source is resolved.
 
 ### zfs send / recv flags

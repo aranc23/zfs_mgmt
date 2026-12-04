@@ -407,8 +407,11 @@ module ZfsMgmt
       return source unless override
 
       ov_remote, ov_path = ZfsMgmt.parse_destination(override)
-      rel = @source_relative_path || File.basename(name)
-      ZfsMgmt.format_destination(ov_remote, File.join(ov_path, rel))
+      return nil if ov_path.nil? || ov_path.empty?
+
+      rel = @source_relative_path.to_s
+      joined = rel.empty? ? ov_path : File.join(ov_path, rel)
+      ZfsMgmt.format_destination(ov_remote, joined)
     end
 
     def self.relative_path_for(name, prop_src)
@@ -416,6 +419,16 @@ module ZfsMgmt
         File.basename(name)
       elsif prop_src && (m = /\Ainherited from (.+)\z/.match(prop_src))
         File.join(File.basename(m[1]), name.sub(m[1], ""))
+      end
+    end
+
+    def self.source_relative_path_for(name, prop_src)
+      if prop_src == "local"
+        ""
+      elsif prop_src && (m = /\Ainherited from (.+)\z/.match(prop_src))
+        ancestor = m[1]
+        prefix = "#{ancestor}/"
+        name.start_with?(prefix) ? name.delete_prefix(prefix) : ""
       end
     end
 
@@ -493,21 +506,27 @@ module ZfsMgmt
         prop_remote = nil if prop_remote && prop_remote.to_s.empty?
         rel = relative_path_for(name, dest_src)
         if rel && !dest_bases.empty?
-          entries = dest_bases.map do |dest_base|
+          entries = dest_bases.each_with_object([]) do |dest_base, acc|
             explicit_remote, base_path = ZfsMgmt.parse_destination(dest_base)
+            if base_path.nil? || base_path.empty?
+              ZfsMgmt.logger&.warn("ignoring destination '#{dest_base}' on #{name}: missing dataset path")
+              next
+            end
             effective_remote = explicit_remote || prop_remote
-            {
+            acc << {
               resolved: ZfsMgmt.format_destination(effective_remote, File.join(base_path, rel)),
               base: ZfsMgmt.format_destination(effective_remote, base_path),
               explicit_remote: explicit_remote
             }
           end
-          as_array = raw_dest_prop.is_a?(Array) || entries.length > 1
-          attrs[:destination] = as_array ? entries.map { |e| e[:resolved] } : entries.first[:resolved]
-          attrs[:destination_base] = as_array ? entries.map { |e| e[:base] } : entries.first[:base]
-          attrs[:destination_explicit_remote] = (entries.length == 1) ? entries.first[:explicit_remote] : nil
-          attrs[:destination_entries] = entries
-          attrs[:destination_relative_path] = rel
+          unless entries.empty?
+            as_array = raw_dest_prop.is_a?(Array) || entries.length > 1
+            attrs[:destination] = as_array ? entries.map { |e| e[:resolved] } : entries.first[:resolved]
+            attrs[:destination_base] = as_array ? entries.map { |e| e[:base] } : entries.first[:base]
+            attrs[:destination_explicit_remote] = (entries.length == 1) ? entries.first[:explicit_remote] : nil
+            attrs[:destination_entries] = entries
+            attrs[:destination_relative_path] = rel
+          end
         end
       end
 
@@ -535,14 +554,19 @@ module ZfsMgmt
       if props.key?("zfsmgmt:source")
         raw_source_prop = props["zfsmgmt:source"]
         source_src = props["zfsmgmt:source@source"]
-        rel = relative_path_for(name, source_src)
-        if rel && raw_source_prop.is_a?(String) && !raw_source_prop.strip.empty?
+        rel = source_relative_path_for(name, source_src)
+        if !rel.nil? && raw_source_prop.is_a?(String) && !raw_source_prop.strip.empty?
           source_base = raw_source_prop.strip
           explicit_remote, base_path = ZfsMgmt.parse_destination(source_base)
-          attrs[:source] = ZfsMgmt.format_destination(explicit_remote, File.join(base_path, rel))
-          attrs[:source_base] = ZfsMgmt.format_destination(explicit_remote, base_path)
-          attrs[:source_explicit_remote] = explicit_remote
-          attrs[:source_relative_path] = rel
+          if base_path.nil? || base_path.empty?
+            ZfsMgmt.logger&.warn("ignoring source '#{source_base}' on #{name}: missing dataset path")
+          else
+            resolved_path = rel.empty? ? base_path : File.join(base_path, rel)
+            attrs[:source] = ZfsMgmt.format_destination(explicit_remote, resolved_path)
+            attrs[:source_base] = ZfsMgmt.format_destination(explicit_remote, base_path)
+            attrs[:source_explicit_remote] = explicit_remote
+            attrs[:source_relative_path] = rel
+          end
         end
       end
 
